@@ -2,7 +2,8 @@
 
 A modern retro-emulation frontend for the PlayStation Vita. Pick a system, pick a game, play. It
 has save states with thumbnails, resume-where-you-left-off, sharp pixel scaling, per-system
-settings and three themes (Night, Day, OLED). The design language is described in `docs/DESIGN.md`.
+settings and three themes (Dusk, Daylight, Ink). The menus are built on Felt (`../felt`), the shared
+design system for these Vita apps; the in-game quick menu still uses the older look in `src/ui`.
 
 Systems in the default build: NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, Master
 System, Game Gear and Mega Drive / Genesis. PC Engine, Neo Geo Pocket Color, WonderSwan and Atari
@@ -55,6 +56,8 @@ To capture headless screenshots for design review:
 tools/shot.sh /tmp/home.png "r,r,ok,d"
 ```
 
+Both builds need Felt checked out beside Crescent (`../felt`; override with `-DFELT_DIR=...`).
+
 ### Vita build
 ```bash
 export VITASDK=$HOME/vitasdk PATH=$HOME/vitasdk/bin:$PATH
@@ -79,7 +82,8 @@ How it works: see `docs/ARCHITECTURE.md`.
 - Cores: FCEUmm, Nestopia UE, Snes9x 2005/2010, Gambatte, gpSP, mGBA, Genesis Plus GX, PicoDrive,
   Beetle PCE Fast, RACE, Beetle WonderSwan, Stella 2014. Each keeps its own licence. Snes9x and
   Genesis Plus GX carry non-commercial terms, so check them before you distribute builds.
-- `libretro.h` (MIT), stb_image / stb_image_write (public domain), Inter font (SIL OFL 1.1).
+- `libretro.h` (MIT), stb_image / stb_image_write (public domain), Inter font (SIL OFL 1.1, runner
+  only). The menus use Felt's Figtree (SIL OFL 1.1) and Mage Icons (Apache 2.0).
 - System logos: [Monochrome Gaming Logos](https://github.com/HVR88/Monochrome-Gaming-Logos) by HVR88.
   The logos are trademarks of their owners and are used for identification only.
 - Inspired by EMU4Vita, EMU4Vita++, RetroArch and handheld frontends on Android and Linux.

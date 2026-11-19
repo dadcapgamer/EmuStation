@@ -25,15 +25,22 @@ set(CMAKE_C_EXTENSIONS ON)
 set(COMMON_SRC
   src/common/util.c src/common/ini.c src/common/paths.c src/common/systems.c
   src/common/settings.c src/common/library.c src/common/launch.c)
+# The menus are built on Felt (../felt). The in-game runner still draws with the old Moonlight
+# UI in src/ui until its quick menu moves over too.
 set(UI_SRC src/ui/gfx.c src/ui/theme.c src/ui/art.c src/ui/ui.c src/ui/icons.c src/ui/ds.c)
 set(FRONTEND_SRC
-  src/frontend/main.c src/frontend/screen_home.c src/frontend/screen_games.c
-  src/frontend/screen_settings.c)
+  src/frontend/main.c src/frontend/covers.c src/frontend/menu.c src/frontend/screen_home.c
+  src/frontend/screen_games.c src/frontend/screen_settings.c)
+
+set(FELT_DESKTOP ${CRESCENT_DESKTOP} CACHE BOOL "" FORCE)
+set(FELT_GALLERY OFF CACHE BOOL "" FORCE)
+set(FELT_DIR ${CMAKE_SOURCE_DIR}/../felt CACHE PATH "Felt checkout")
 set(RUNNER_SRC
   src/runner/runner_main.c src/runner/core.c src/runner/video.c src/runner/audio.c
   src/runner/input.c src/runner/states.c src/runner/quickmenu.c src/runner/vita_compat.c)
 
 include_directories(third_party/libretro third_party/stb)
+add_subdirectory(${FELT_DIR} felt)
 
 if(CRESCENT_DESKTOP)
   # ---------------------------------------------------------------- desktop
@@ -41,11 +48,23 @@ if(CRESCENT_DESKTOP)
   pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2 SDL2_ttf)
   add_compile_options(-Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -g)
 
-  add_library(crescent_common STATIC ${COMMON_SRC} ${UI_SRC} src/platform/platform_sdl.c)
-  target_link_libraries(crescent_common PUBLIC PkgConfig::SDL2 m)
+  add_library(crescent_base STATIC ${COMMON_SRC} src/platform/platform_sdl.c)
+  target_link_libraries(crescent_base PUBLIC PkgConfig::SDL2 m)
+  add_library(crescent_common STATIC ${UI_SRC})
+  target_link_libraries(crescent_common PUBLIC crescent_base)
 
   add_executable(crescent ${FRONTEND_SRC})
-  target_link_libraries(crescent crescent_common)
+  target_link_libraries(crescent crescent_base felt)
+  # build/assets mirrors the VPK: Felt's fonts and icons, Crescent's logos and palette
+  file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/assets)
+  foreach(pair "${FELT_DIR}/assets/fonts;fonts" "${FELT_DIR}/assets/icons;icons"
+               "${CMAKE_SOURCE_DIR}/assets/logos;logos" "${CMAKE_SOURCE_DIR}/assets/theme.md;theme.md")
+    list(GET pair 0 src)
+    list(GET pair 1 dst)
+    if(NOT EXISTS ${CMAKE_BINARY_DIR}/assets/${dst})
+      file(CREATE_LINK ${src} ${CMAKE_BINARY_DIR}/assets/${dst} SYMBOLIC)
+    endif()
+  endforeach()
 
   add_executable(crescent_runner ${RUNNER_SRC})
   target_compile_definitions(crescent_runner PRIVATE CRESCENT_RUNNER=1)
@@ -84,12 +103,15 @@ set(VITA_STUBS
   SceRtc_stub SceHid_stub SceIme_stub SceIofilemgr_stub SceProcessmgr_stub SceKernelDmacMgr_stub
   m stdc++ -pthread)
 
-add_library(crescent_common STATIC ${COMMON_SRC} ${UI_SRC} src/platform/platform_vita.c)
-target_include_directories(crescent_common PUBLIC $ENV{VITASDK}/arm-vita-eabi/include/SDL2)
+add_library(crescent_base STATIC ${COMMON_SRC} src/platform/platform_vita.c)
+target_include_directories(crescent_base PUBLIC $ENV{VITASDK}/arm-vita-eabi/include/SDL2)
+target_link_libraries(crescent_base PUBLIC ${VITA_STUBS})   # launch.c needs SceAppMgr wherever it lands
+add_library(crescent_common STATIC ${UI_SRC})
+target_link_libraries(crescent_common PUBLIC crescent_base)
 
 # ---- frontend: eboot.bin
 add_executable(crescent ${FRONTEND_SRC})
-target_link_libraries(crescent crescent_common ${VITA_STUBS})
+target_link_libraries(crescent crescent_base felt ${VITA_STUBS})
 vita_create_self(eboot.bin crescent)
 
 # ---- one runner per core: cores/<core>.self
@@ -98,6 +120,18 @@ vita_create_self(eboot.bin crescent)
 include(cores/cores.cmake)
 
 set(VPK_FILES)
+# Felt's fonts and icons, and Crescent's palette (assets/theme.md)
+set(FELT_FILES)
+felt_add_assets(FELT_FILES)
+list(APPEND FELT_FILES ${CMAKE_SOURCE_DIR}/assets/theme.md assets/theme.md)
+list(LENGTH FELT_FILES nfelt)
+while(nfelt GREATER 1)
+  list(GET FELT_FILES 0 src)
+  list(GET FELT_FILES 1 dst)
+  list(REMOVE_AT FELT_FILES 0 1)
+  list(APPEND VPK_FILES FILE ${src} ${dst})
+  list(LENGTH FELT_FILES nfelt)
+endwhile()
 # Monochrome system logos (HVR88/Monochrome-Gaming-Logos), white on transparent.
 file(GLOB LOGO_PNGS RELATIVE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/assets/logos/*.png)
 foreach(logo ${LOGO_PNGS})
@@ -113,19 +147,19 @@ foreach(core ${CRESCENT_CORES})
   list(APPEND VPK_FILES FILE ${CMAKE_BINARY_DIR}/${core}.self cores/${core}.self)
 endforeach()
 
-vita_create_vpk(Crescent.vpk ${VITA_TITLEID} eboot.bin
-  VERSION ${VITA_VERSION}
-  NAME ${VITA_APP_NAME}
-  FILE sce_sys/icon0.png sce_sys/icon0.png
-  FILE sce_sys/livearea/contents/bg.png sce_sys/livearea/contents/bg.png
-  FILE sce_sys/livearea/contents/startup.png sce_sys/livearea/contents/startup.png
-  FILE sce_sys/livearea/contents/template.xml sce_sys/livearea/contents/template.xml
-  FILE assets/fonts/Inter-400.ttf assets/fonts/Inter-400.ttf
-  FILE assets/fonts/Inter-600.ttf assets/fonts/Inter-600.ttf
-  FILE assets/fonts/Inter-700.ttf assets/fonts/Inter-700.ttf
-  FILE assets/fonts/LICENSE-Inter.txt assets/fonts/LICENSE-Inter.txt
-  ${VPK_FILES}
-)
+# felt_create_vpk: like vita_create_vpk, but safe for the space in "VITA PROJECTS"
+set(VPK_PAIRS
+  ${CMAKE_SOURCE_DIR}/sce_sys/icon0.png sce_sys/icon0.png
+  ${CMAKE_SOURCE_DIR}/sce_sys/livearea/contents/bg.png sce_sys/livearea/contents/bg.png
+  ${CMAKE_SOURCE_DIR}/sce_sys/livearea/contents/startup.png sce_sys/livearea/contents/startup.png
+  ${CMAKE_SOURCE_DIR}/sce_sys/livearea/contents/template.xml sce_sys/livearea/contents/template.xml
+  ${CMAKE_SOURCE_DIR}/assets/fonts/Inter-400.ttf assets/fonts/Inter-400.ttf
+  ${CMAKE_SOURCE_DIR}/assets/fonts/Inter-600.ttf assets/fonts/Inter-600.ttf
+  ${CMAKE_SOURCE_DIR}/assets/fonts/Inter-700.ttf assets/fonts/Inter-700.ttf
+  ${CMAKE_SOURCE_DIR}/assets/fonts/LICENSE-Inter.txt assets/fonts/LICENSE-Inter.txt)
+list(REMOVE_ITEM VPK_FILES FILE)
+list(APPEND VPK_PAIRS ${VPK_FILES})
+felt_create_vpk(Crescent.vpk ${VITA_TITLEID} ${VITA_APP_NAME} ${VITA_VERSION} eboot.bin ${VPK_PAIRS})
 foreach(core ${CRESCENT_CORES})
   add_dependencies(Crescent.vpk-vpk ${core}.self-self)
 endforeach()

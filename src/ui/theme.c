@@ -38,8 +38,10 @@ void theme_init(void) {
 
 void theme_apply(const char *name) {
     int idx = 0;
+    /* the frontend (Felt) calls them Dusk / Daylight / Ink */
+    static const char *const felt_names[] = { "Dusk", "Daylight", "Ink" };
     for (size_t i = 0; i < ARRAY_LEN(k_names); i++)
-        if (name && !str_cmp_ci(k_names[i], name)) idx = (int)i;
+        if (name && (!str_cmp_ci(k_names[i], name) || !str_cmp_ci(felt_names[i], name))) idx = (int)i;
     ds_set_mode(k_modes[idx]);
     sync_legacy(k_names[idx]);
 }

@@ -38,8 +38,9 @@ On desktop the same flow uses `execv`, and a single `crescent_runner` loads
 |---|---|---|
 | `src/common/` | ini store, paths, **system registry**, **settings table**, ROM library, launch hand-off | both |
 | `src/platform/` | `platform.h` + Vita (`sceCtrl`/`sceTouch`/`scePower`) and desktop (SDL keyboard/pad) | both |
-| `src/ui/` | `gfx` (geometry renderer, text cache), themes, async box art, widgets, sheet menu | both |
-| `src/frontend/` | home carousel, game list, settings screen | frontend |
+| `../felt/` | **Felt**, the shared Vita design system: drawing, input and touch, motion, components | frontend |
+| `src/frontend/` | Library / Systems / Favorites / Settings, game lists, sheets, box art and system covers (`covers.c`), option lists (`menu.c`) | frontend |
+| `src/ui/` | the old "Moonlight" UI (`gfx`, `ds`, themes, sheet menu), used only by the runner until its quick menu moves to Felt | runner |
 | `src/runner/` | libretro host: core loading/env, video, audio, input, states, quick menu | runner |
 | `cores/cores.cmake` | fetches and builds each core with `make platform=vita` | Vita build |
 | `tools/` | test core, headless screenshot script, LiveArea image generator | dev |
@@ -52,14 +53,15 @@ On desktop the same flow uses `execv`, and a single `crescent_runner` loads
   sheet and the in-game quick menu are all generated from that table. A row marked `per_system`
   can be overridden per console (stored as `system.<id>.<key>`). A row marked `runner` also shows
   up in the quick menu.
-- **Themes** are colour tokens (`src/ui/theme.h`). There are four built-in themes (Midnight, OLED,
-  Daylight, Crescent). Users can add their own in `themes/<Name>/theme.ini`, plus an optional
-  `bg.png` and `systems/<id>.png` card art.
+- **Themes**: the menus use Felt's three modes (Dusk, Daylight, Ink) with Crescent's palette,
+  `assets/theme.md` (Felt's colours plus the Moonlight gold accent). A palette is colour only;
+  check it with `felt_theme check assets/theme.md`.
 
 ## 3. Rendering
 
 Both processes draw with **SDL2's renderer**, which uses GXM on the Vita (`vdpm install sdl2`).
-`src/ui/gfx.c` builds shapes out of untextured `SDL_RenderGeometry` triangle lists. Images and
+The frontend draws with Felt (`../felt`, see its `docs/DESIGN.md`); the notes below describe the
+runner's `src/ui/gfx.c`, which works the same way. It builds shapes out of untextured `SDL_RenderGeometry` triangle lists. Images and
 text use `SDL_RenderCopy` (see §8 for why):
 
 - Rounded rects, four-corner gradients, strokes and soft shadows each cost one draw call. A shadow

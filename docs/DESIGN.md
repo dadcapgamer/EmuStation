@@ -1,7 +1,9 @@
 # Crescent design language (v3, "Moonlight")
 
-Status: **applied**. Tokens and components live in `src/ui/ds.h` / `ds.c`, and every frontend
-screen and the runner's quick menu and error screen use them. The specimens in
+Status: **being replaced by Felt.** The menus (Library, Systems, Favorites, Settings, game lists
+and sheets) now use Felt (`../felt/docs/DESIGN.md`) with Crescent's palette, `assets/theme.md`.
+Moonlight remains only in the runner's quick menu and error screen (`src/ui/ds.h` / `ds.c`) until
+they move over; this document describes that look. The specimens in
 `design/specimens/` and the motion capture in `design/motion/` come from `build/design_lab`:
 
 ```bash
