@@ -1,0 +1,57 @@
+/* library.h - ROM discovery and per-game metadata (favorites, play time, last played).
+ * Metadata is keyed by "<system>/<file name>" so it survives moving the ROM folder. */
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+#include "ini.h"
+
+typedef struct Game {
+    char path[512];
+    char title[160];     /* file stem with "(USA)" style tags stripped */
+    char tags[48];       /* "USA, Rev 1" */
+    int system;          /* index into the system registry */
+    bool favorite;
+    uint32_t playtime;   /* seconds */
+    int64_t last_played; /* epoch seconds, 0 = never */
+} Game;
+
+typedef struct GameList {
+    Game *items;
+    int count, cap;
+} GameList;
+
+void library_init(void);
+void library_shutdown(void);
+void library_reload_meta(void);
+
+/* Scans every configured folder for one system. Fills `out` (cleared first). */
+void library_scan_system(int system, GameList *out);
+/* Fast count used by the home carousel (cached after the first scan). */
+int  library_count(int system);
+void library_invalidate(void);
+
+/* sort_mode: 0 name, 1 recent, 2 playtime. Favorites never reorder; they get a star. */
+void library_sort(GameList *list, int sort_mode);
+/* Most recently played games across every system. */
+int  library_recent(Game *out, int max);
+/* Every game on every system, sorted by name. */
+void library_all(GameList *out);
+/* Played games across every system, most recent first (up to max). */
+void library_recent_list(GameList *out, int max);
+/* Favorites across every system. */
+void library_favorites(GameList *out);
+
+void library_set_favorite(Game *g, bool fav);
+void library_add_playtime(int system, const char *rom_path, uint32_t seconds);
+void library_save(void);
+
+/* "/a;/b" folders scanned for a system (default <root>/roms/<id>, plus ux0:roms/<id> on Vita). */
+void library_rom_dirs(int system, char *dst, int cap);
+
+void gamelist_free(GameList *l);
+void gamelist_push(GameList *l, const Game *g);
+
+void format_playtime(uint32_t secs, char *dst, int cap);
+void format_ago(int64_t epoch, char *dst, int cap);
+/* Compact form for tight spaces: "Today", "1 h ago", "Yesterday", "3 d ago". */
+void format_ago_short(int64_t epoch, char *dst, int cap);

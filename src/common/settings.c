@@ -1,0 +1,227 @@
+#include "settings.h"
+#include "launch.h"
+#include "paths.h"
+#include "systems.h"
+#include "util.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#define E(...) (const char *const[]){ __VA_ARGS__ }
+#define ENUM(ids, labels) ids, labels, (int)(sizeof(labels) / sizeof(char *))
+
+static const char *const aspect_ids[] = { "core", "4x3", "pixel", "stretch" };
+static const char *const aspect_lbl[] = { "Core provided", "4:3", "Square pixels", "Stretch" };
+static const char *const scale_ids[]  = { "fit", "integer" };
+static const char *const scale_lbl[]  = { "Fit screen", "Integer" };
+static const char *const filter_ids[] = { "sharp", "nearest", "linear" };
+static const char *const filter_lbl[] = { "Sharp bilinear", "Nearest", "Bilinear" };
+static const char *const ff_ids[]     = { "2", "3", "4", "8" };
+static const char *const ff_lbl[]     = { "2x", "3x", "4x", "Max" };
+static const char *const sram_ids[]   = { "0", "5", "15", "60" };
+static const char *const sram_lbl[]   = { "On exit only", "Every 5 s", "Every 15 s", "Every minute" };
+static const char *const clock_ids[]  = { "333", "444", "500" };
+static const char *const clock_lbl[]  = { "333 MHz (battery)", "444 MHz", "500 MHz (overclock)" };
+static const char *const menu_ids[]   = { "select_start", "l_r_select", "touch" };
+static const char *const menu_lbl[]   = { "Select + Start", "L + R + Select", "Tap top-right corner" };
+static const char *const confirm_ids[]= { "auto", "cross", "circle" };
+static const char *const confirm_lbl[]= { "System default", "Cross", "Circle" };
+static const char *const sort_ids[]   = { "name", "recent", "playtime" };
+static const char *const sort_lbl[]   = { "Name", "Recently played", "Most played" };
+static const char *const rear_ids[]   = { "off", "ff", "menu" };
+static const char *const rear_lbl[]   = { "Off", "Hold to fast-forward", "Open quick menu" };
+
+static const OptionDef k_defs[] = {
+    /* Display */
+    { "display.aspect", "Display", "Aspect ratio", "How the game image is shaped on the 16:9 screen.",
+      OPT_ENUM, ENUM(aspect_ids, aspect_lbl), 0, 0, 0, 0, true, true },
+    { "display.scale", "Display", "Scaling", "Integer scaling keeps every pixel the same size.",
+      OPT_ENUM, ENUM(scale_ids, scale_lbl), 0, 0, 0, 0, true, true },
+    { "display.filter", "Display", "Filter", "Sharp bilinear: crisp pixels without shimmering.",
+      OPT_ENUM, ENUM(filter_ids, filter_lbl), 0, 0, 0, 0, true, true },
+    { "display.show_fps", "Display", "Show FPS", "Frame rate counter in the corner while playing.",
+      OPT_BOOL, NULL, NULL, 0, 0, 0, 1, 1, false, true },
+    /* Audio */
+    { "audio.enabled", "Audio", "Sound", NULL, OPT_BOOL, NULL, NULL, 0, 1, 0, 1, 1, true, true },
+    { "audio.volume", "Audio", "Volume", NULL, OPT_INT, NULL, NULL, 0, 100, 0, 100, 10, false, true },
+    /* Emulation */
+    { "emu.autosave", "Emulation", "Save state on exit", "Writes an auto state when you leave a game.",
+      OPT_BOOL, NULL, NULL, 0, 1, 0, 1, 1, true, false },
+    { "emu.autoload", "Emulation", "Resume on launch", "Continues from the auto state when one exists.",
+      OPT_BOOL, NULL, NULL, 0, 1, 0, 1, 1, true, false },
+    { "emu.sram_interval", "Emulation", "Battery save flush", "How often in-game saves are written to the memory card.",
+      OPT_ENUM, ENUM(sram_ids, sram_lbl), 1, 0, 0, 0, false, false },
+    { "emu.ff_speed", "Emulation", "Fast-forward speed", NULL,
+      OPT_ENUM, ENUM(ff_ids, ff_lbl), 1, 0, 0, 0, false, true },
+    { "emu.cpu_clock", "Emulation", "CPU clock", "Higher clocks help demanding cores at some battery cost.",
+      OPT_ENUM, ENUM(clock_ids, clock_lbl), 1, 0, 0, 0, true, false },
+    /* Controls */
+    { "input.analog_dpad", "Controls", "Left stick as D-pad", NULL,
+      OPT_BOOL, NULL, NULL, 0, 1, 0, 1, 1, true, true },
+    { "input.swap_ab", "Controls", "Swap A / B", "Puts A on Cross and B on Square.",
+      OPT_BOOL, NULL, NULL, 0, 0, 0, 1, 1, true, true },
+    { "input.menu_combo", "Controls", "Quick menu shortcut", NULL,
+      OPT_ENUM, ENUM(menu_ids, menu_lbl), 0, 0, 0, 0, false, false },
+    { "input.rear_touch", "Controls", "Rear touchpad", NULL,
+      OPT_ENUM, ENUM(rear_ids, rear_lbl), 1, 0, 0, 0, false, false },
+    /* Interface */
+    { "ui.theme", "Interface", "Theme", NULL, OPT_THEME, NULL, NULL, 0, 0, 0, 0, 0, false, false },
+    { "ui.confirm", "Interface", "Confirm button", NULL,
+      OPT_ENUM, ENUM(confirm_ids, confirm_lbl), 0, 0, 0, 0, false, false },
+    { "ui.sort", "Interface", "Sort games by", NULL,
+      OPT_ENUM, ENUM(sort_ids, sort_lbl), 0, 0, 0, 0, false, false },
+    { "ui.show_empty", "Interface", "Show empty systems", NULL,
+      OPT_BOOL, NULL, NULL, 0, 0, 0, 1, 1, false, false },
+    { "ui.animations", "Interface", "Motion", "Turn off for instant transitions.",
+      OPT_BOOL, NULL, NULL, 0, 1, 0, 1, 1, false, false },
+    { "ui.clock_24h", "Interface", "24-hour clock", NULL,
+      OPT_BOOL, NULL, NULL, 0, 1, 0, 1, 1, false, false },
+};
+
+static Ini g_ini;
+static char g_path[PATH_MAX_LEN];
+static const char *const *g_theme_names;
+static int g_theme_count;
+
+int settings_count(void) { return (int)ARRAY_LEN(k_defs); }
+const OptionDef *settings_def(int i) { return &k_defs[i]; }
+Ini *settings_ini(void) { return &g_ini; }
+
+const OptionDef *settings_find(const char *key) {
+    for (int i = 0; i < settings_count(); i++)
+        if (!strcmp(k_defs[i].key, key)) return &k_defs[i];
+    return NULL;
+}
+
+void settings_load(void) {
+    ini_free(&g_ini);
+    ini_init(&g_ini);
+    paths_data(g_path, sizeof(g_path), "config.ini");
+    ini_load(&g_ini, g_path);
+}
+
+void settings_save(void) {
+    if (g_ini.dirty) ini_save(&g_ini, g_path);
+}
+
+static void override_key(char *dst, int cap, const char *key, const char *sys) {
+    snprintf(dst, cap, "system.%s.%s", sys, key);
+}
+
+static int parse_value(const OptionDef *d, const char *v) {
+    switch (d->type) {
+    case OPT_ENUM:
+        for (int i = 0; i < d->count; i++) if (!strcmp(d->ids[i], v)) return i;
+        return d->def;
+    case OPT_BOOL:
+        return !strcmp(v, "1") || !str_cmp_ci(v, "true") || !str_cmp_ci(v, "on");
+    case OPT_THEME:
+        for (int i = 0; i < g_theme_count; i++) if (!str_cmp_ci(g_theme_names[i], v)) return i;
+        return 0;
+    default: {
+        int n = 0;
+        sscanf(v, "%d", &n);
+        return CLAMP(n, d->min, d->max);
+    }
+    }
+}
+
+int settings_get(const char *key, const char *sys) {
+    const OptionDef *d = settings_find(key);
+    if (!d) return 0;
+    const char *v = NULL;
+    if (sys && d->per_system) {
+        char ok[160];
+        override_key(ok, sizeof(ok), key, sys);
+        v = ini_get(&g_ini, ok, NULL);
+    }
+    if (!v) v = ini_get(&g_ini, key, NULL);
+    return v ? parse_value(d, v) : d->def;
+}
+
+const char *settings_get_id(const char *key, const char *sys) {
+    const OptionDef *d = settings_find(key);
+    if (!d || d->type != OPT_ENUM) return "";
+    return d->ids[settings_get(key, sys)];
+}
+
+static void encode(const OptionDef *d, int value, char *buf, int cap) {
+    switch (d->type) {
+    case OPT_ENUM: str_copy(buf, cap, d->ids[CLAMP(value, 0, d->count - 1)]); break;
+    case OPT_THEME: str_copy(buf, cap, g_theme_count ? g_theme_names[CLAMP(value, 0, g_theme_count - 1)] : "Night"); break;
+    default: snprintf(buf, cap, "%d", value); break;
+    }
+}
+
+void settings_set(const char *key, const char *sys, int value) {
+    const OptionDef *d = settings_find(key);
+    if (!d) return;
+    char buf[64];
+    encode(d, value, buf, sizeof(buf));
+    if (sys && d->per_system) {
+        char ok[160];
+        override_key(ok, sizeof(ok), key, sys);
+        ini_set(&g_ini, ok, buf);
+    } else {
+        ini_set(&g_ini, key, buf);
+    }
+}
+
+bool settings_has_override(const char *key, const char *sys) {
+    char ok[160];
+    override_key(ok, sizeof(ok), key, sys);
+    return ini_get(&g_ini, ok, NULL) != NULL;
+}
+
+void settings_clear_override(const char *key, const char *sys) {
+    char ok[160];
+    override_key(ok, sizeof(ok), key, sys);
+    ini_remove(&g_ini, ok);
+}
+
+void settings_value_label(const OptionDef *d, int value, char *dst, int cap) {
+    switch (d->type) {
+    case OPT_ENUM: str_copy(dst, cap, d->labels[CLAMP(value, 0, d->count - 1)]); break;
+    case OPT_BOOL: str_copy(dst, cap, value ? "On" : "Off"); break;
+    case OPT_THEME: str_copy(dst, cap, g_theme_count ? g_theme_names[CLAMP(value, 0, g_theme_count - 1)] : "Night"); break;
+    case OPT_INT:
+        if (!strcmp(d->key, "audio.volume")) snprintf(dst, cap, "%d%%", value);
+        else snprintf(dst, cap, "%d", value);
+        break;
+    }
+}
+
+bool settings_system_playable(const char *sys) {
+    const SystemInfo *si = system_find(sys);
+    for (int i = 0; si && i < system_core_count(si); i++)
+        if (launch_core_available(si->cores[i].id)) return true;
+    return false;
+}
+
+const char *settings_core_for(const char *sys) {
+    char k[96];
+    snprintf(k, sizeof(k), "system.%s.core", sys);
+    const SystemInfo *si = system_find(sys);
+    const char *v = ini_get(&g_ini, k, NULL);
+    const CoreInfo *c = system_core(si, v);
+    if (launch_core_available(c->id)) return c->id;
+    for (int i = 0; i < system_core_count(si); i++)       /* chosen core not shipped: use one that is */
+        if (launch_core_available(si->cores[i].id)) return si->cores[i].id;
+    return c->id;
+}
+
+void settings_set_core_for(const char *sys, const char *core_id) {
+    char k[96];
+    snprintf(k, sizeof(k), "system.%s.core", sys);
+    ini_set(&g_ini, k, core_id);
+}
+
+void settings_set_theme_names(const char *const *names, int count) {
+    g_theme_names = names;
+    g_theme_count = count;
+}
+
+const char *settings_theme_name(void) {
+    const char *v = ini_get(&g_ini, "ui.theme", "Night");
+    return v;
+}

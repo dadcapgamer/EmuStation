@@ -1,0 +1,5 @@
+build/
+build-*/
+*.vpk
+*.self
+.DS_Store
