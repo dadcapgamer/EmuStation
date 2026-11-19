@@ -5,6 +5,7 @@
 #include "../common/settings.h"
 #include "../common/util.h"
 #include "../platform/platform.h"
+#include "../shared/prefs.h"
 
 #include <SDL.h>
 #include <math.h>
@@ -18,27 +19,6 @@
 #endif
 
 static App g_app;
-static bool g_system_cross = true;   /* the console's own confirm button */
-
-/* ---------------------------------------------------------------- settings -> Felt */
-static const char *const k_themes[] = { "Dusk", "Daylight", "Ink" };
-
-void app_apply_settings(void) {
-    int theme = settings_get("ui.theme", NULL);
-    fe_theme_set((FeMode)CLAMP(theme, 0, 2), 0);   /* accent 0: Moonlight, from assets/theme.md */
-    int c = settings_get("ui.confirm", NULL);
-    fe_set_confirm_cross(c == 0 ? g_system_cross : c == 1);
-    fe_motion_enable(settings_get("ui.animations", NULL) != 0);
-    fe_set_clock_24h(settings_get("ui.clock_24h", NULL) != 0);
-}
-
-/* Themes were Night / Day / OLED before Crescent moved to Felt. */
-static void migrate_theme_name(void) {
-    static const char *const old[] = { "Night", "Day", "OLED" };
-    const char *cur = settings_theme_name();
-    for (int i = 0; i < 3; i++)
-        if (!str_cmp_ci(cur, old[i])) { ini_set(settings_ini(), "ui.theme", k_themes[i]); settings_save(); }
-}
 
 /* ---------------------------------------------------------------- helpers */
 void app_goto(App *a, ScreenId s) {
@@ -175,14 +155,12 @@ int main(int argc, char **argv) {
 #endif
     paths_init(argc ? argv[0] : NULL);
     settings_load();
-    settings_set_theme_names(k_themes, 3);
-    migrate_theme_name();
+    prefs_init();
 
     FeAppConfig cfg = { .title = "Crescent", .asset_root = *assets ? assets : NULL, .theme = "assets/theme.md" };
     if (!fe_app_init(&cfg)) return 1;
     plat_set_cpu_clock(333); /* the menu does not need more */
-    g_system_cross = fe_confirm_btn() == FE_CROSS;
-    app_apply_settings();
+    prefs_apply();
     covers_init();
     library_init();
 

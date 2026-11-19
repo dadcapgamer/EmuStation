@@ -5,6 +5,7 @@
 #include "../common/paths.h"
 #include "../common/settings.h"
 #include "../common/util.h"
+#include "../shared/prefs.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -18,40 +19,92 @@ unsigned int _newlib_heap_size_user = 224 * 1024 * 1024;
 const unsigned int sceUserMainThreadStackSize = 2 * 1024 * 1024;
 #endif
 
-#define STB_IMAGE_WRITE_IMPLEMENTATION
-#include "stb_image_write.h"
-
 Runner g_run;
 uint32_t g_frame_hash;
 
-static void draw_fps(Runner *r) {
-    char buf[32];
-    snprintf(buf, sizeof(buf), "%.0f FPS", r->fps_shown);
-    float w = ds_text_w(TS_CAPTION, buf) + 18;
-    gfx_rrect(SCREEN_W - w - 12, 12, w, 24, 12, rgba(0x000000, 150));
-    ds_text(TS_CAPTION, buf, SCREEN_W - w / 2 - 12, 16, rgb(0xFFFFFF), AL_CENTER);
+#ifndef __vita__
+#include <libgen.h>
+#endif
+
+#define REN (fe_gfx_renderer())
+
+/* Felt owns the window and input; the runner reads this frame's state into r->in (the core
+ * wants the physical buttons, without the stick-as-D-pad Felt adds for menus). */
+static void sync_input(Runner *r) {
+    const FeInput *in = fe_in();
+    InputState *s = &r->in;
+    uint32_t prev = s->held;
+    s->held = in->buttons;
+    s->pressed = s->held & ~prev;
+    s->released = prev & ~s->held;
+    s->lx = (int16_t)(in->lx * 32767); s->ly = (int16_t)(in->ly * 32767);
+    s->rx = (int16_t)(in->rx * 32767); s->ry = (int16_t)(in->ry * 32767);
+    s->front.down = in->front.down; s->front.x = (int)in->front.x; s->front.y = (int)in->front.y;
+    s->rear.down = in->rear.down; s->rear.x = (int)in->rear.x; s->rear.y = (int)in->rear.y;
+    s->front_tapped = in->front.tapped;
+    s->quit = in->quit;
 }
 
-/* Shown when the game cannot start, instead of silently bouncing back: an error sheet that
- * names what happened and the way out. `technical` is a footnote for people who care. */
-static void fatal_screen(Runner *r, const char *title, const char *detail, const char *technical) {
-    Nav *n = &r->nav;
-    for (;;) {
-        plat_poll(&r->in);
-        nav_update(n, &r->in, 1 / 60.0f);
-        if (r->in.quit || nav_hit(n, n->ok) || nav_hit(n, n->back)) break;
-        gfx_begin_frame();
-        const DsColors *c = ds();
-        gfx_rect(0, 0, SCREEN_W, SCREEN_H, c->bg);
-        float w = 460, h = 300, x = (SCREEN_W - w) / 2, y = (SCREEN_H - h) / 2 - 10;
-        ds_sheet(x, y, w, h);
-        icon_warning(x + w / 2, y + 46, 40, c->warning);
-        ds_text_fit(TS_TITLE, title, x + w / 2, y + 80, w - 48, c->text, AL_CENTER);
-        float th = ds_wrap(TS_CALLOUT, detail, x + 32, y + 120, w - 64, c->text2, AL_CENTER);
-        if (technical) ds_text_fit(TS_FOOTNOTE, technical, x + w / 2, y + 128 + th, w - 64, c->text3, AL_CENTER);
-        ds_button(x + 32, y + h - 28 - DS_BTN_L, w - 64, DS_BTN_L, DSB_PRIMARY, DS_FOCUSED, "Back to Crescent", NULL, n->ok);
-        SDL_RenderPresent(r->plat.renderer);
+/* A small dark pill over the game (FPS, fast-forward): neutral, never themed, so it reads on any
+ * game picture. */
+static FeRect pill(float x, float w) {
+    FeRect r = fe_rect(x, FE_U(2), w, FE_H_BADGE);
+    fe_fill(r, r.h * 0.5f, fe_hexa(0x000000, 0.6f));
+    return r;
+}
+
+static void draw_overlays(Runner *r) {
+    if (r->menu_open) return;
+    if (settings_get("display.show_fps", NULL)) {
+        char buf[32];
+        snprintf(buf, sizeof(buf), "%.0f FPS", r->fps_shown);
+        float w = fe_ceil8(fe_txt_w(FE_T_TINY, buf) + FE_U(2));
+        fe_txt_mid(FE_T_TINY, buf, pill(FE_SCREEN_W - FE_U(2) - w, w), fe_hex(0xFFFFFF), FE_AL_CENTER);
     }
+    if (r->ff || r->ff_hold) {
+        FeRect p = pill(FE_U(2), FE_U(6));
+        fe_icon_next(fe_cx(p), fe_cy(p), 16, fe_hex(0xFFFFFF));
+    }
+}
+
+/* Shown when the game cannot start, instead of silently bouncing back: a sheet that names what
+ * happened and the way out. `technical` is a footnote for people who care. */
+static void fatal_screen(Runner *r, const char *title, const char *detail, const char *technical) {
+    (void)r;
+    const float w = FE_U(60), pad = FE_U(4), disc = FE_U(6);
+    while (fe_frame_begin()) {
+        if (fe_pressed(FE_CONFIRM) || fe_pressed(FE_BACK)) break;
+        const FeTheme *t = fe_theme();
+        fe_backdrop();
+        float cw = w - 2 * pad;
+        float dh = fe_txt_wrap(FE_T_CALLOUT, detail, 0, 0, cw, fe_hexa(0, 0), FE_AL_LEFT, 0);
+        float th = technical ? FE_U(1) + fe_txt_h(FE_T_META) : 0;
+        float h = 2 * pad + disc + FE_U(2) + fe_txt_h(FE_T_TITLE) + FE_U(1) + dh + th + FE_U(4) + FE_H_BUTTON;
+        FeRect box = fe_center(fe_screen(), w, fe_ceil8(h));
+        box.x = roundf(box.x); box.y = roundf(box.y);
+        FeRect c = fe_sheet(box, 1.f, true);
+        float y = c.y;
+        fe_circle(c.x + disc * 0.5f, y + disc * 0.5f, disc * 0.5f, fe_alpha(t->warning, 0.16f));
+        fe_icon_warning(c.x + disc * 0.5f, y + disc * 0.5f, FE_GLYPH, t->warning);
+        y += disc + FE_U(2);
+        fe_txt_fit(FE_T_TITLE, title, c.x, y, c.w, t->text, FE_AL_LEFT);
+        y += fe_txt_h(FE_T_TITLE) + FE_U(1);
+        y += fe_txt_wrap(FE_T_CALLOUT, detail, c.x, y, c.w, t->text2, FE_AL_LEFT, 0);
+        if (technical) fe_txt_fit(FE_T_META, technical, c.x, y + FE_U(1), c.w, t->text3, FE_AL_LEFT);
+        FeButtonSpec back = { "Back to Crescent", NULL, FE_CONFIRM, FE_BTN_PRIMARY };
+        FeRect br = fe_rect(c.x, fe_bottom(c) - FE_H_BUTTON, c.w, FE_H_BUTTON);
+        if (fe_button(fe_id("fatal.back"), br, &back, true) == FE_G_TAP) break;
+        FeHint hints[] = { { FE_CONFIRM, 0, "Back to Crescent" } };
+        fe_hints(fe_frame_hints(), hints, 1);
+        static int frames;
+        if (getenv("CRESCENT_SHOT") && ++frames == 60) {   /* desktop design review */
+            fe_gfx_end_frame();
+            fe_screenshot(getenv("CRESCENT_SHOT"));
+            exit(0);
+        }
+        fe_frame_end();
+    }
+    fe_app_shutdown();
     launch_frontend();
     exit(1);
 }
@@ -70,9 +123,8 @@ void runner_exit(Runner *r) {
     audio_shutdown();
     core_unload(r);
     video_shutdown(r);
-    theme_shutdown();
-    gfx_shutdown();
-    plat_shutdown(&r->plat);
+    qmenu_free(r);
+    fe_app_shutdown();
     launch_frontend();
     exit(0);
 }
@@ -110,10 +162,22 @@ int main(int argc, char **argv) {
     }
     paths_init(argv[0]);
     settings_load();
-    if (!plat_init(&r->plat, "Crescent")) return 1;
-    gfx_init(r->plat.renderer);
-    theme_init();
-    nav_resolve_confirm(&r->nav);
+    prefs_init();
+    char assets[PATH_MAX_LEN] = "";
+#ifndef __vita__
+    if (!getenv("CRESCENT_BIN")) {
+        char tmp[PATH_MAX_LEN];
+        str_copy(tmp, sizeof(tmp), argv[0]);
+        setenv("CRESCENT_BIN", dirname(tmp), 1);
+    }
+    /* captures run in Felt's headless mode: hidden 1x window, fixed frame step, fixed clock */
+    if (getenv("CRESCENT_SHOT")) setenv("FELT_SHOT", getenv("CRESCENT_SHOT"), 0);
+    str_copy(assets, sizeof(assets), getenv("CRESCENT_ASSETS") ? getenv("CRESCENT_ASSETS") : getenv("CRESCENT_BIN"));
+#endif
+    FeAppConfig cfg = { .title = "Crescent", .asset_root = *assets ? assets : NULL, .theme = "assets/theme.md" };
+    if (!fe_app_init(&cfg)) return 1;
+    if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) LOG("audio init: %s", SDL_GetError());
+    prefs_apply();
 
     r->sys = system_id ? system_find(system_id) : NULL;
     if (!r->sys || !rom || !core_id) {
@@ -136,7 +200,7 @@ int main(int argc, char **argv) {
     }
 
     SDL_DisplayMode mode;
-    r->display_hz = (SDL_GetWindowDisplayMode(r->plat.window, &mode) == 0 && mode.refresh_rate > 0) ? mode.refresh_rate : 60;
+    r->display_hz = (SDL_GetWindowDisplayMode(SDL_RenderGetWindow(REN), &mode) == 0 && mode.refresh_rate > 0) ? mode.refresh_rate : 60;
     r->vsync_locked = fabs(r->fps - r->display_hz) / r->display_hz < 0.02;
     LOG("%dx%d @ %.3f fps, audio %.0f Hz, display %.0f Hz (%s)", r->av.geometry.base_width, r->av.geometry.base_height,
         r->fps, r->av.timing.sample_rate, r->display_hz, r->vsync_locked ? "vsync-locked" : "timed");
@@ -156,7 +220,7 @@ int main(int argc, char **argv) {
     }
     static const char *combo_hint[] = { "Select + Start for the menu", "L + R + Select for the menu",
                                         "Tap the top-right corner for the menu" };
-    ui_toast(resumed ? "Resumed where you left off" : combo_hint[settings_get("input.menu_combo", NULL)]);
+    fe_toast_show(FE_TOAST_INFO, resumed ? "Resumed where you left off" : combo_hint[settings_get("input.menu_combo", NULL)]);
     const char *shot = getenv("CRESCENT_SHOT"); /* desktop design review: capture a frame and quit */
     int shot_frames = 0;
 
@@ -169,10 +233,8 @@ int main(int argc, char **argv) {
         if (shot) r->dt = 1.0f / 60.0f;
         last = now;
 
-        plat_poll(&r->in);
-        if (r->in.quit) runner_exit(r);
-        nav_update(&r->nav, &r->in, r->dt);
-        gfx_begin_frame();
+        if (!fe_frame_begin()) runner_exit(r);
+        sync_input(r);
 
         if (r->menu_open) qmenu_update(r);
         else if (input_check_hotkeys(r)) qmenu_open(r);
@@ -194,24 +256,18 @@ int main(int argc, char **argv) {
             if (r->sram_timer >= sram_interval) { r->sram_timer = 0; sram_save(r, false); }
         }
 
-        SDL_SetRenderDrawColor(r->plat.renderer, 0, 0, 0, 255);
-        SDL_RenderClear(r->plat.renderer);
+        SDL_SetRenderDrawColor(REN, 0, 0, 0, 255);
+        SDL_RenderClear(REN);
         video_draw(r, 1.0f);
-        if (settings_get("display.show_fps", NULL) && !r->menu_open) draw_fps(r);
-        if ((r->ff || r->ff_hold) && !r->menu_open) {
-            gfx_rrect(12, 12, 48, 24, 12, rgba(0x000000, 150));
-            icon_ff(36, 24, 18, rgb(0xFFFFFF));
-        }
+        draw_overlays(r);
         qmenu_draw(r);
-        ui_toast_draw(r->dt);
         if (shot) {
             shot_frames++;
-            if (shot_frames == 40 && getenv("CRESCENT_SHOT_MENU")) { qmenu_open(r); r->menu.sel = 2; }
+            if (shot_frames == 40 && getenv("CRESCENT_SHOT_MENU")) { qmenu_open(r); r->menu.sel = atoi(getenv("CRESCENT_SHOT_MENU")); }
             if (shot_frames == (getenv("CRESCENT_SHOT_FRAME") ? atoi(getenv("CRESCENT_SHOT_FRAME")) : 90)) {
-                SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, SCREEN_W, SCREEN_H, 32, SDL_PIXELFORMAT_ABGR8888);
-                SDL_RenderReadPixels(r->plat.renderer, NULL, SDL_PIXELFORMAT_ABGR8888, s->pixels, s->pitch);
-                stbi_write_png(shot, SCREEN_W, SCREEN_H, 4, s->pixels, s->pitch);
-                SDL_FreeSurface(s);
+                fe_toast_draw();
+                fe_gfx_end_frame();
+                fe_screenshot(shot);
                 sram_save(r, true);
                 state_save(r, 1);
                 audio_shutdown();
@@ -219,7 +275,7 @@ int main(int argc, char **argv) {
                 exit(0);
             }
         }
-        SDL_RenderPresent(r->plat.renderer);
+        fe_frame_end();
     }
     runner_exit(r);
     return 0;

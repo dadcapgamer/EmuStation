@@ -78,7 +78,7 @@ static void change(App *a, MenuAction act, int id) {
     case OPT_THEME: v = (v + dir + FE_MODE_COUNT) % FE_MODE_COUNT; break;
     }
     settings_set(d->key, NULL, v);
-    if (!strncmp(d->key, "ui.", 3)) app_apply_settings();
+    if (!strncmp(d->key, "ui.", 3)) prefs_apply();
     if (!strcmp(d->key, "ui.sort") || !strcmp(d->key, "ui.show_empty")) home_enter(a);
     settings_save();
     build(a);

@@ -2,8 +2,8 @@
 
 A modern retro-emulation frontend for the PlayStation Vita. Pick a system, pick a game, play. It
 has save states with thumbnails, resume-where-you-left-off, sharp pixel scaling, per-system
-settings and three themes (Dusk, Daylight, Ink). The menus are built on Felt (`../felt`), the shared
-design system for these Vita apps; the in-game quick menu still uses the older look in `src/ui`.
+settings and three themes (Dusk, Daylight, Ink). Everything on screen, the menus and the in-game quick
+menu, is built on Felt (`../felt`), the shared design system for these Vita apps.
 
 Systems in the default build: NES, SNES, Game Boy, Game Boy Color, Game Boy Advance, Master
 System, Game Gear and Mega Drive / Genesis. PC Engine, Neo Geo Pocket Color, WonderSwan and Atari
@@ -48,10 +48,11 @@ CRESCENT_DATA=build/demo CRESCENT_ALL_CORES=1 ./build/crescent
 ```
 `CRESCENT_ALL_CORES=1` shows every system even without desktop core builds. To run games on
 desktop, put `<core>_libretro.dylib` files in a folder and point `CRESCENT_CORES` at it.
-Keys: arrows, X = ✕, Z = ○, A = □, S = △, Q/W = L/R, Enter = Start, Backspace = Select,
-Tab = quick menu, right mouse button = rear touch.
+Keys (Felt's): arrows, X = ✕, Z = ○, A = □, S = △, Q/W = L/R, Enter = Start, Backspace = Select
+(hold Backspace + Enter for the quick menu), left mouse = front touch, right mouse = rear touch.
 
-To capture headless screenshots for design review:
+`tools/specimens.sh` re-renders every screen and the quick menu into `design/specimens`. To
+capture one screen:
 ```bash
 tools/shot.sh /tmp/home.png "r,r,ok,d"
 ```
@@ -82,8 +83,8 @@ How it works: see `docs/ARCHITECTURE.md`.
 - Cores: FCEUmm, Nestopia UE, Snes9x 2005/2010, Gambatte, gpSP, mGBA, Genesis Plus GX, PicoDrive,
   Beetle PCE Fast, RACE, Beetle WonderSwan, Stella 2014. Each keeps its own licence. Snes9x and
   Genesis Plus GX carry non-commercial terms, so check them before you distribute builds.
-- `libretro.h` (MIT), stb_image / stb_image_write (public domain), Inter font (SIL OFL 1.1, runner
-  only). The menus use Felt's Figtree (SIL OFL 1.1) and Mage Icons (Apache 2.0).
+- `libretro.h` (MIT), stb_image / stb_image_write (public domain). Through Felt: Figtree
+  (SIL OFL 1.1) and Mage Icons (Apache 2.0).
 - System logos: [Monochrome Gaming Logos](https://github.com/HVR88/Monochrome-Gaming-Logos) by HVR88.
   The logos are trademarks of their owners and are used for identification only.
 - Inspired by EMU4Vita, EMU4Vita++, RetroArch and handheld frontends on Android and Linux.

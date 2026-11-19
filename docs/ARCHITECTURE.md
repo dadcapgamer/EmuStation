@@ -39,8 +39,8 @@ On desktop the same flow uses `execv`, and a single `crescent_runner` loads
 | `src/common/` | ini store, paths, **system registry**, **settings table**, ROM library, launch hand-off | both |
 | `src/platform/` | `platform.h` + Vita (`sceCtrl`/`sceTouch`/`scePower`) and desktop (SDL keyboard/pad) | both |
 | `../felt/` | **Felt**, the shared Vita design system: drawing, input and touch, motion, components | frontend |
-| `src/frontend/` | Library / Systems / Favorites / Settings, game lists, sheets, box art and system covers (`covers.c`), option lists (`menu.c`) | frontend |
-| `src/ui/` | the old "Moonlight" UI (`gfx`, `ds`, themes, sheet menu), used only by the runner until its quick menu moves to Felt | runner |
+| `src/frontend/` | Library / Systems / Favorites / Settings, game lists, sheets, box art and system covers (`covers.c`) | frontend |
+| `src/shared/` | option lists built from data (`menu.c`) and settings applied to Felt (`prefs.c`) | both |
 | `src/runner/` | libretro host: core loading/env, video, audio, input, states, quick menu | runner |
 | `cores/cores.cmake` | fetches and builds each core with `make platform=vita` | Vita build |
 | `tools/` | test core, headless screenshot script, LiveArea image generator | dev |
@@ -59,20 +59,20 @@ On desktop the same flow uses `execv`, and a single `crescent_runner` loads
 
 ## 3. Rendering
 
-Both processes draw with **SDL2's renderer**, which uses GXM on the Vita (`vdpm install sdl2`).
-The frontend draws with Felt (`../felt`, see its `docs/DESIGN.md`); the notes below describe the
-runner's `src/ui/gfx.c`, which works the same way. It builds shapes out of untextured `SDL_RenderGeometry` triangle lists. Images and
-text use `SDL_RenderCopy` (see §8 for why):
+Both processes draw with **Felt** (`../felt`, see its `docs/DESIGN.md`) on **SDL2's renderer**,
+which uses GXM on the Vita (`vdpm install sdl2`). Felt owns the window, input and touch; the
+runner reads the physical buttons from `fe_in()->buttons` each frame and draws the game picture
+with plain SDL calls before Felt draws on top.
 
-- Rounded rects, four-corner gradients, strokes and soft shadows each cost one draw call. A shadow
-  is a band from an opaque inner rect to a transparent outer rect.
-- Text is SDL_ttf (Inter, OFL). Each string is rendered once in white and kept in a 384-entry LRU
-  cache, then tinted with the texture colour mod.
-- Box art decodes on a worker thread (stb_image, downscaled to 512 px or less). At most two
-  textures are uploaded per frame, so scrolling never waits on the memory card.
+- Shapes are untextured `SDL_RenderGeometry` triangles, batched into one draw call; images and
+  text use `SDL_RenderCopy` (see §8 for why). Image corners are baked into the pixels.
+- Text is SDL_ttf (Figtree, OFL), rendered once per string and cached.
+- Box art decodes on a worker thread (`fe_rgba_load`, downscaled to 512 px or less). At most two
+  images are uploaded per frame, so scrolling never waits on the memory card. Games without art
+  get their system's cover: its colours and logo, generated once per system.
 
-Motion uses exponential smoothing (`anim_smooth`), so every animation can be interrupted and works
-at any frame rate. Settings → Interface → Motion turns it off.
+Motion is Felt's springs, so every animation can be interrupted and works at any frame rate.
+Settings → Interface → Motion turns it off.
 
 ### Game video (`src/runner/video.c`)
 - Core frames go into one streaming texture sized to `max_width × max_height`. 0RGB1555 is

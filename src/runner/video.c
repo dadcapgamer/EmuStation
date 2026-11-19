@@ -15,7 +15,7 @@ static SDL_PixelFormatEnum sdl_format(enum retro_pixel_format f) {
 }
 
 void video_init(Runner *r) {
-    SDL_Renderer *ren = r->plat.renderer;
+    SDL_Renderer *ren = fe_gfx_renderer();
     int w = MAX((int)r->av.geometry.max_width, 16), h = MAX((int)r->av.geometry.max_height, 16);
     if (r->tex && w == r->tex_w && h == r->tex_h) return;
     if (r->tex) SDL_DestroyTexture(r->tex);
@@ -103,7 +103,7 @@ static void dest_rect(Runner *r, SDL_FRect *d) {
 
 void video_draw(Runner *r, float alpha) {
     if (!r->tex || !r->fb_w) return;
-    SDL_Renderer *ren = r->plat.renderer;
+    SDL_Renderer *ren = fe_gfx_renderer();
     SDL_FRect d;
     dest_rect(r, &d);
     int filter = settings_get("display.filter", r->sys->id); /* 0 sharp, 1 nearest, 2 linear */

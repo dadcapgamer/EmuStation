@@ -1,10 +1,18 @@
-/* quickmenu.c - the in-game overlay: states with thumbnails, display options, core options. */
+/* quickmenu.c - the in-game overlay, drawn with Felt: states with thumbnails, display options,
+ * core options.
+ *
+ * A panel slides in from the left (x 32..464) so the paused game stays visible on the right;
+ * while a state row is focused, the slot's thumbnail shows there in a card (x 496..928, from y 32).
+ * Buttons: up / down move, ← / → change, ✕ selects, ○ resumes (or leaves Emulator options).
+ * Touch: tap a row to do what ✕ does, drag to scroll, tap outside the panel to resume. */
 #include "runner.h"
 #include "../common/library.h"
 #include "../common/settings.h"
 #include "../common/util.h"
 
+#include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 enum {
@@ -12,11 +20,18 @@ enum {
     Q_SETTING_BASE = 100, Q_VAR_BASE = 300,
 };
 
-static void icon_exit(float cx, float cy, float s, Color c);
+#define PANEL_W FE_U(54)
+#define TH (fe_theme())
+
+static FeIcon display_icon(const char *key) {
+    if (!strcmp(key, "display.aspect")) return fe_icon_display;
+    if (!strcmp(key, "display.filter")) return fe_icon_image;
+    if (!strcmp(key, "display.scale")) return fe_icon_grid;
+    return fe_icon_info;
+}
 
 static void build(Runner *r) {
     Menu *m = &r->menu;
-    int keep = m->sel;
     if (r->menu_core_opts) {
         menu_reset(m, "Emulator options", r->info.library_name);
         for (int i = 0; i < r->nvars && i < MENU_MAX; i++) {
@@ -27,18 +42,18 @@ static void build(Runner *r) {
         if (!r->nvars) menu_add(m, 0, "This core has no options", NULL)->disabled = true;
     } else {
         menu_reset(m, "", "");
-        menu_add(m, 0, "Play", NULL)->header = true;
-        menu_add(m, Q_RESUME, "Resume", NULL)->icon = icon_play;
+        menu_add_header(m, "Play");
+        menu_add(m, Q_RESUME, "Resume", NULL)->icon = fe_icon_play;
         char slot[16];
         snprintf(slot, sizeof(slot), "Slot %d", r->slot);
         MenuItem *it = menu_add(m, Q_SLOT, "State slot", slot);
-        it->cycler = true; it->icon = icon_bookmark;
-        menu_add(m, Q_SAVE, "Save state", NULL)->icon = icon_check;
+        it->cycler = true; it->icon = fe_icon_grid;
+        menu_add(m, Q_SAVE, "Save state", NULL)->icon = fe_icon_download;
         it = menu_add(m, Q_LOAD, "Load state", NULL);
-        it->icon = icon_restart; it->disabled = !state_exists(r, r->slot);
+        it->icon = fe_icon_refresh; it->disabled = !state_exists(r, r->slot);
         it = menu_add(m, Q_FF, "Fast-forward", NULL);
-        it->toggle = true; it->on = r->ff; it->icon = icon_ff;
-        menu_add(m, 0, "Display", NULL)->header = true;
+        it->toggle = true; it->on = r->ff; it->icon = fe_icon_next;
+        menu_add_header(m, "Display");
         for (int i = 0; i < settings_count(); i++) {
             const OptionDef *d = settings_def(i);
             if (!d->runner || strncmp(d->key, "display.", 8)) continue;
@@ -47,37 +62,43 @@ static void build(Runner *r) {
             settings_value_label(d, v, val, sizeof(val));
             it = menu_add(m, Q_SETTING_BASE + i, d->label, d->type == OPT_BOOL ? NULL : val);
             if (d->type == OPT_BOOL) { it->toggle = true; it->on = v != 0; } else it->cycler = true;
-            it->icon = !strcmp(d->key, "display.aspect") ? icon_display : !strcmp(d->key, "display.filter") ? icon_sparkle :
-                       !strcmp(d->key, "display.scale") ? icon_grid : icon_gauge;
+            it->icon = display_icon(d->key);
         }
-        menu_add(m, 0, "Game", NULL)->header = true;
-        if (r->nvars) { it = menu_add(m, Q_CORE_OPTS, "Emulator options", NULL); it->chevron = true; it->icon = icon_gear; }
-        menu_add(m, Q_RESET, "Reset", NULL)->icon = icon_restart;
-        it = menu_add(m, Q_EXIT, "Exit to Crescent", NULL);
-        it->icon = icon_exit;
+        menu_add_header(m, "Game");
+        if (r->nvars) { it = menu_add(m, Q_CORE_OPTS, "Emulator options", NULL); it->chevron = true; it->icon = fe_icon_gear; }
+        menu_add(m, Q_RESET, "Reset", NULL)->icon = fe_icon_refresh;
+        menu_add(m, Q_EXIT, "Exit to Crescent", NULL)->icon = fe_icon_home;
     }
-    m->sel = CLAMP(keep, 0, MAX(0, m->count - 1));
     m->active = true;
 }
 
-static void refresh_thumb(Runner *r) {
+/* The slot's thumbnail, with its corners baked round at the size it is shown, drawn sharp. */
+static void refresh_thumb(Runner *r, float box_w, float box_h) {
     if (r->slot_thumb_slot == r->slot) return;
-    if (r->slot_thumb) SDL_DestroyTexture(r->slot_thumb);
+    if (r->slot_thumb) fe_image_free(r->slot_thumb);
     r->slot_thumb = NULL;
     r->slot_thumb_slot = r->slot;
     char p[PATH_MAX_LEN];
     state_path(r, r->slot, p, sizeof(p), true);
-    if (file_exists(p)) r->slot_thumb = gfx_load_image(p, NULL, NULL);
-    if (r->slot_thumb) SDL_SetTextureScaleMode(r->slot_thumb, SDL_ScaleModeNearest);
+    if (!file_exists(p)) return;
+    int w = 0, h = 0;
+    uint8_t *px = fe_rgba_load(p, 0, &w, &h);
+    if (!px) return;
+    float s = fminf(box_w / w, box_h / h);
+    fe_rgba_round_corners(px, w, h, FE_R_MD / s);
+    r->slot_thumb = fe_image_rgba(px, w, h);
+    free(px);
+    if (r->slot_thumb) fe_image_smooth(r->slot_thumb, false);
 }
 
 void qmenu_open(Runner *r) {
     r->menu_open = true;
     r->menu_core_opts = false;
-    r->menu.sel = 0;
+    r->menu.sel = 0; r->menu.scroll = 0; r->menu.shown = 0;
     r->slot_thumb_slot = -99;
     audio_set_muted(true);
     build(r);
+    fe_input_consume();   /* the shortcut that opened it must not act inside it */
 }
 
 static void close_menu(Runner *r) {
@@ -89,31 +110,33 @@ static void close_menu(Runner *r) {
     audio_set_muted(!settings_get("audio.enabled", r->sys->id));
 }
 
-void qmenu_update(Runner *r) {
-    int id = 0;
-    MenuAction act = menu_update(&r->menu, &r->nav, &id);
-    if (act == MENU_NONE) return;
-    if (act == MENU_CLOSE) {
-        if (r->menu_core_opts) { r->menu_core_opts = false; r->menu.sel = 0; build(r); }
+/* One handler for buttons and touch. */
+static void act(Runner *r, MenuAction a, int id) {
+    if (a == MENU_NONE) return;
+    if (a == MENU_CLOSE) {
+        if (r->menu_core_opts) { r->menu_core_opts = false; r->menu.sel = 0; r->menu.shown = 0; build(r); }
         else close_menu(r);
         return;
     }
-    int dir = act == MENU_LEFT ? -1 : 1;
+    int dir = a == MENU_LEFT ? -1 : 1;
     switch (id) {
     case Q_RESUME: close_menu(r); return;
     case Q_SLOT: r->slot = (r->slot + dir + 10) % 10; break;
-    case Q_SAVE:
-        { char t[48]; bool ok = state_save(r, r->slot); snprintf(t, sizeof(t), ok ? "State saved to slot %d" : "Couldn't save the state", r->slot);
-          ui_toast_kind(t, ok ? TOAST_SUCCESS : TOAST_ERROR); }
+    case Q_SAVE: {
+        char t[48];
+        bool ok = state_save(r, r->slot);
+        snprintf(t, sizeof(t), ok ? "State saved to slot %d" : "Couldn't save the state", r->slot);
+        fe_toast_show(ok ? FE_TOAST_SUCCESS : FE_TOAST_ERROR, t);
         r->slot_thumb_slot = -99;
         break;
+    }
     case Q_LOAD:
-        if (state_load(r, r->slot)) { ui_toast_kind("State loaded", TOAST_SUCCESS); close_menu(r); return; }
-        ui_toast_kind("Couldn't load the state", TOAST_ERROR);
+        if (state_load(r, r->slot)) { fe_toast_show(FE_TOAST_SUCCESS, "State loaded"); close_menu(r); return; }
+        fe_toast_show(FE_TOAST_ERROR, "Couldn't load the state");
         break;
     case Q_FF: r->ff = !r->ff; break;
-    case Q_CORE_OPTS: r->menu_core_opts = true; r->menu.sel = 0; break;
-    case Q_RESET: r->core.reset(); ui_toast("Game reset"); close_menu(r); return;
+    case Q_CORE_OPTS: r->menu_core_opts = true; r->menu.sel = 0; r->menu.scroll = 0; r->menu.shown = 0; break;
+    case Q_RESET: r->core.reset(); fe_toast_show(FE_TOAST_INFO, "Game reset"); close_menu(r); return;
     case Q_EXIT: runner_exit(r); return;
     default:
         if (id >= Q_VAR_BASE) {
@@ -132,53 +155,98 @@ void qmenu_update(Runner *r) {
     build(r);
 }
 
-static void icon_exit(float cx, float cy, float s, Color c) { icon_chevron(cx, cy, s, c, 1); }
+void qmenu_update(Runner *r) {
+    int id = 0;
+    MenuAction a = menu_input(&r->menu, &id);
+    act(r, a, id);
+}
 
-static void draw_slot_preview(Runner *r, float x, float y, float w) {
-    const DsColors *c = ds();
-    refresh_thumb(r);
-    float h = w * 3 / 4;
-    ds_card(x, y, w, h + 64, R_LG);
-    float ix = x + 16, iy = y + 16, iw2 = w - 32, ih2 = h - 16;
+/* Slot card: thumbnail 384 x 288 (4:3) · 16 · "Slot n" / saved when · backup note. */
+static void draw_slot_card(Runner *r, FeRect area, float open) {
+    const float tw = FE_U(48), th = FE_U(36);
+    refresh_thumb(r, tw, th);
+    float h = fe_ceil8(FE_U(3) + th + FE_U(2) + fe_txt_h(FE_T_LABEL) + (r->slot == 0 ? fe_txt_h(FE_T_META) : 0) + FE_U(3));
+    FeRect card = fe_rect(area.x, area.y, area.w, h);
+    card = fe_offset(card, roundf((1 - open) * FE_U(3)), 0);
+    fe_alpha_push(open);
+    fe_card(card);
+    FeRect c = fe_inset(card, FE_U(3));
+    FeRect box = fe_cut_top(&c, th);
     if (r->slot_thumb) {
-        int tw, th;
-        SDL_QueryTexture(r->slot_thumb, NULL, NULL, &tw, &th);
-        float fx, fy, fw, fh;
-        gfx_fit(tw, th, ix, iy, iw2, ih2, &fx, &fy, &fw, &fh);
-        gfx_image(r->slot_thumb, fx, fy, fw, fh, 1);
+        int iw, ih;
+        fe_image_size(r->slot_thumb, &iw, &ih);
+        float s = fminf(box.w / iw, box.h / ih);
+        fe_image(r->slot_thumb, fe_center(box, roundf(iw * s), roundf(ih * s)), 1.f);
     } else {
-        gfx_rrect(ix, iy, iw2, ih2, R_SM, c->surface2);
-        ds_text(TS_SUBHEAD, "Empty slot", x + w / 2, iy + ih2 / 2 - 10, c->text3, AL_CENTER);
+        fe_surface(box, FE_R_MD, FE_SUNKEN, 0);
+        fe_txt_mid(FE_T_LABEL, "Empty slot", box, TH->text3, FE_AL_CENTER);
     }
-    char label[48], ago[48];
+    fe_cut_top(&c, FE_U(2));
+    char label[32], ago[48];
     snprintf(label, sizeof(label), "Slot %d", r->slot);
-    ds_text(TS_HEADLINE, label, ix, y + h + 14, c->text, AL_LEFT);
-    if (r->slot_thumb) { format_ago(state_time(r, r->slot), ago, sizeof(ago)); ds_text(TS_FOOTNOTE, ago, x + w - 16, y + h + 18, c->text3, AL_RIGHT); }
-    if (r->slot == 0) ds_text(TS_FOOTNOTE, "Backup from Start over", ix, y + h + 38, c->text3, AL_LEFT);
+    FeRect line = fe_cut_top(&c, fe_txt_h(FE_T_LABEL));
+    fe_txt_mid(FE_T_LABEL, label, line, TH->text, FE_AL_LEFT);
+    if (r->slot_thumb) {
+        format_ago(state_time(r, r->slot), ago, sizeof(ago));
+        fe_txt_mid(FE_T_META, ago, line, TH->text3, FE_AL_RIGHT);
+    }
+    if (r->slot == 0) fe_txt(FE_T_META, "Backup from Start over", c.x, c.y, TH->text3, FE_AL_LEFT);
+    fe_alpha_pop();
 }
 
 void qmenu_draw(Runner *r) {
-    const DsColors *c = ds();
     Menu *m = &r->menu;
-    r->menu_anim = ui_motion() ? anim_smooth(r->menu_anim, r->menu_open ? 1 : 0, 16, r->dt) : (r->menu_open ? 1 : 0);
-    if (r->menu_anim < 0.01f) return;
-    float o = ease_out_cubic(r->menu_anim);
-    ds_scrim(o);
-    /* panel: a floating sheet on the left, so the paused frame stays visible on the right */
-    float pw = 420, px = 16 - (1 - o) * (pw + 20), py = 16, ph = SCREEN_H - 32;
-    ds_sheet(px, py, pw, ph);
+    float open = fe_spring(fe_id("qm.open"), r->menu_open ? 1.f : 0.f, FE_SPRING_GLIDE);
+    if (open < 0.01f) return;
+    fe_scrim(open);
+    /* tapping the paused game (outside the panel) resumes */
+    if (fe_touch_block(fe_id("qm.scrim"), fe_screen()) == FE_G_TAP && r->menu_open && open > 0.9f) { close_menu(r); return; }
+
+    FeRect panel = fe_rect(FE_MARGIN, FE_MARGIN, PANEL_W, FE_SCREEN_H - 2 * FE_MARGIN);
+    panel = fe_offset(panel, -roundf((1 - open) * (PANEL_W + FE_MARGIN)), 0);
+    fe_elevation(panel, FE_R_XL, FE_ELEV_3);
+    fe_surface(panel, FE_R_XL, FE_RAISED, 0);
+    fe_touch_block(fe_id("qm.panel"), panel);
+    FeRect c = fe_inset(panel, FE_U(3));
+
+    /* header: the system's logo (or name), then the game or the submenu's title */
+    if (!r->logo) {
+        char rel[64];
+        snprintf(rel, sizeof(rel), "assets/logos/%s.png", r->sys->id);
+        r->logo = fe_image_load(fe_asset(rel), 0);
+    }
+    FeRect logo = fe_cut_top(&c, FE_U(3));
+    if (r->logo) {
+        int iw, ih;
+        fe_image_size(r->logo, &iw, &ih);
+        float w = fminf(roundf(iw * logo.h / FE_MAX(ih, 1)), logo.w);
+        fe_image_tint(r->logo, fe_rect(logo.x, logo.y, w, roundf(ih * w / FE_MAX(iw, 1))), TH->text2);
+    } else {
+        fe_txt_mid(FE_T_META, r->sys->name, logo, TH->text3, FE_AL_LEFT);
+    }
+    fe_cut_top(&c, FE_U(1));
     char stem[160];
     path_stem(stem, sizeof(stem), r->rom);
-    float x = px + 24;
-    if (!ds_logo(r->sys->id, x, py + 22, 160, 22, c->text2, AL_LEFT))
-        ds_text(TS_FOOTNOTE, r->sys->name, x, py + 24, c->text3, AL_LEFT);
-    ds_text_fit(TS_TITLE, r->menu_core_opts ? "Emulator options" : stem, x, py + 52, pw - 48, c->text, AL_LEFT);
-    menu_draw_rows(m, x, py + 96, pw - 48, ph - 96 - 20, r->dt);
+    fe_txt_fit(FE_T_TITLE, r->menu_core_opts ? "Emulator options" : stem, c.x, c.y, c.w, TH->text, FE_AL_LEFT);
+    fe_cut_top(&c, fe_txt_h(FE_T_TITLE) + FE_U(2));
 
-    int sid = m->count ? m->items[m->sel].id : 0;
-    if (!r->menu_core_opts && (sid == Q_SLOT || sid == Q_SAVE || sid == Q_LOAD))
-        draw_slot_preview(r, px + pw + 40, 90, SCREEN_W - (px + pw + 40) - 40);
+    int id = 0;
+    MenuAction a = menu_rows(m, fe_id("qm.rows"), c, &id);
+    if (r->menu_open) act(r, a, id);
 
-    Hint hints[] = { { r->nav.ok, BTN_COUNT, "Select" }, { r->nav.back, BTN_COUNT, r->menu_core_opts ? "Back" : "Resume" } };
-    ui_hints(hints, 2);
+    const MenuItem *cur = menu_current(m);
+    int sid = cur ? cur->id : 0;
+    if (!r->menu_core_opts && (sid == Q_SLOT || sid == Q_SAVE || sid == Q_LOAD)) {
+        float x = FE_MARGIN + PANEL_W + FE_U(4);
+        draw_slot_card(r, fe_rect(x, FE_MARGIN, FE_SCREEN_W - FE_MARGIN - x, 0), open);   /* level with the panel */
+    }
+    FeHint hints[] = { { FE_LEFT, FE_RIGHT, "Change" }, { FE_CONFIRM, 0, "Select" },
+                       { FE_BACK, 0, r->menu_core_opts ? "Back" : "Resume" } };
+    fe_hints(fe_frame_hints(), hints, 3);
+}
+
+void qmenu_free(Runner *r) {
+    if (r->slot_thumb) fe_image_free(r->slot_thumb);
+    if (r->logo) fe_image_free(r->logo);
+    r->slot_thumb = r->logo = NULL;
 }

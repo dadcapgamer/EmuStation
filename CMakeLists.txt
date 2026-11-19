@@ -25,19 +25,18 @@ set(CMAKE_C_EXTENSIONS ON)
 set(COMMON_SRC
   src/common/util.c src/common/ini.c src/common/paths.c src/common/systems.c
   src/common/settings.c src/common/library.c src/common/launch.c)
-# The menus are built on Felt (../felt). The in-game runner still draws with the old Moonlight
-# UI in src/ui until its quick menu moves over too.
-set(UI_SRC src/ui/gfx.c src/ui/theme.c src/ui/art.c src/ui/ui.c src/ui/icons.c src/ui/ds.c)
+# Both processes draw with Felt (../felt), the shared design system for these Vita apps.
+set(SHARED_SRC src/shared/menu.c src/shared/prefs.c)
 set(FRONTEND_SRC
-  src/frontend/main.c src/frontend/covers.c src/frontend/menu.c src/frontend/screen_home.c
-  src/frontend/screen_games.c src/frontend/screen_settings.c)
+  src/frontend/main.c src/frontend/covers.c src/frontend/screen_home.c
+  src/frontend/screen_games.c src/frontend/screen_settings.c ${SHARED_SRC})
 
 set(FELT_DESKTOP ${CRESCENT_DESKTOP} CACHE BOOL "" FORCE)
 set(FELT_GALLERY OFF CACHE BOOL "" FORCE)
 set(FELT_DIR ${CMAKE_SOURCE_DIR}/../felt CACHE PATH "Felt checkout")
 set(RUNNER_SRC
   src/runner/runner_main.c src/runner/core.c src/runner/video.c src/runner/audio.c
-  src/runner/input.c src/runner/states.c src/runner/quickmenu.c src/runner/vita_compat.c)
+  src/runner/input.c src/runner/states.c src/runner/quickmenu.c src/runner/vita_compat.c ${SHARED_SRC})
 
 include_directories(third_party/libretro third_party/stb)
 add_subdirectory(${FELT_DIR} felt)
@@ -50,9 +49,6 @@ if(CRESCENT_DESKTOP)
 
   add_library(crescent_base STATIC ${COMMON_SRC} src/platform/platform_sdl.c)
   target_link_libraries(crescent_base PUBLIC PkgConfig::SDL2 m)
-  add_library(crescent_common STATIC ${UI_SRC})
-  target_link_libraries(crescent_common PUBLIC crescent_base)
-
   add_executable(crescent ${FRONTEND_SRC})
   target_link_libraries(crescent crescent_base felt)
   # build/assets mirrors the VPK: Felt's fonts and icons, Crescent's logos and palette
@@ -68,11 +64,7 @@ if(CRESCENT_DESKTOP)
 
   add_executable(crescent_runner ${RUNNER_SRC})
   target_compile_definitions(crescent_runner PRIVATE CRESCENT_RUNNER=1)
-  target_link_libraries(crescent_runner crescent_common ${CMAKE_DL_LIBS})
-
-  # Design-system specimen renderer (docs/DESIGN.md).
-  add_executable(design_lab tools/design_lab/design_lab.c)
-  target_link_libraries(design_lab crescent_common)
+  target_link_libraries(crescent_runner crescent_base felt ${CMAKE_DL_LIBS})
 
   # Tiny libretro core used to test the runner without real games.
   add_library(testcore_libretro SHARED tools/testcore/testcore.c)
@@ -106,9 +98,6 @@ set(VITA_STUBS
 add_library(crescent_base STATIC ${COMMON_SRC} src/platform/platform_vita.c)
 target_include_directories(crescent_base PUBLIC $ENV{VITASDK}/arm-vita-eabi/include/SDL2)
 target_link_libraries(crescent_base PUBLIC ${VITA_STUBS})   # launch.c needs SceAppMgr wherever it lands
-add_library(crescent_common STATIC ${UI_SRC})
-target_link_libraries(crescent_common PUBLIC crescent_base)
-
 # ---- frontend: eboot.bin
 add_executable(crescent ${FRONTEND_SRC})
 target_link_libraries(crescent crescent_base felt ${VITA_STUBS})
@@ -141,7 +130,7 @@ foreach(core ${CRESCENT_CORES})
   add_executable(runner_${core} ${RUNNER_SRC} src/platform/platform_vita.c)
   target_compile_definitions(runner_${core} PRIVATE CRESCENT_RUNNER=1 CRESCENT_STATIC_CORE=1
                                                      CRESCENT_CORE_ID="${core}")
-  target_link_libraries(runner_${core} crescent_common core_${core} retro_common ${VITA_STUBS})
+  target_link_libraries(runner_${core} crescent_base felt core_${core} retro_common ${VITA_STUBS})
   add_dependencies(runner_${core} build_${core})
   vita_create_self(${core}.self runner_${core})
   list(APPEND VPK_FILES FILE ${CMAKE_BINARY_DIR}/${core}.self cores/${core}.self)
@@ -152,11 +141,7 @@ set(VPK_PAIRS
   ${CMAKE_SOURCE_DIR}/sce_sys/icon0.png sce_sys/icon0.png
   ${CMAKE_SOURCE_DIR}/sce_sys/livearea/contents/bg.png sce_sys/livearea/contents/bg.png
   ${CMAKE_SOURCE_DIR}/sce_sys/livearea/contents/startup.png sce_sys/livearea/contents/startup.png
-  ${CMAKE_SOURCE_DIR}/sce_sys/livearea/contents/template.xml sce_sys/livearea/contents/template.xml
-  ${CMAKE_SOURCE_DIR}/assets/fonts/Inter-400.ttf assets/fonts/Inter-400.ttf
-  ${CMAKE_SOURCE_DIR}/assets/fonts/Inter-600.ttf assets/fonts/Inter-600.ttf
-  ${CMAKE_SOURCE_DIR}/assets/fonts/Inter-700.ttf assets/fonts/Inter-700.ttf
-  ${CMAKE_SOURCE_DIR}/assets/fonts/LICENSE-Inter.txt assets/fonts/LICENSE-Inter.txt)
+  ${CMAKE_SOURCE_DIR}/sce_sys/livearea/contents/template.xml sce_sys/livearea/contents/template.xml)
 list(REMOVE_ITEM VPK_FILES FILE)
 list(APPEND VPK_PAIRS ${VPK_FILES})
 felt_create_vpk(Crescent.vpk ${VITA_TITLEID} ${VITA_APP_NAME} ${VITA_VERSION} eboot.bin ${VPK_PAIRS})

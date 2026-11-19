@@ -12,7 +12,8 @@
 #include "../common/library.h"
 #include "../common/systems.h"
 #include "covers.h"
-#include "menu.h"
+#include "../shared/menu.h"
+#include "../shared/prefs.h"
 
 #define CRESCENT_VERSION "0.3.0"
 #define SYS_FAVORITES (-2)
@@ -69,7 +70,6 @@ bool app_has_auto_state(const Game *g);
 int64_t app_auto_state_time(const Game *g);
 bool app_resumes(const Game *g);        /* has an auto state and resume-on-launch is on */
 void app_hints(App *a, const FeHint *h, int n);   /* hint bar, only for the top layer */
-void app_apply_settings(void);          /* theme, confirm button, motion, clock */
 
 /* screen_home.c: tab shell, Library, Systems */
 void home_enter(App *a);

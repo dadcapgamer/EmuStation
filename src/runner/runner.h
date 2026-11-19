@@ -7,8 +7,10 @@
 #include <stdint.h>
 #include "libretro.h"
 #include "../common/systems.h"
+#include <SDL.h>
+#include "felt/felt.h"
 #include "../platform/platform.h"
-#include "../ui/ui.h"
+#include "../shared/menu.h"
 
 typedef struct CoreApi {
     void (*init)(void);
@@ -44,9 +46,7 @@ typedef struct CoreVar {
 } CoreVar;
 
 typedef struct Runner {
-    Platform plat;
-    InputState in;
-    Nav nav;
+    InputState in;        /* this frame's buttons, sticks and touch, from Felt (see runner_main.c) */
     float dt;
 
     CoreApi core;
@@ -85,9 +85,9 @@ typedef struct Runner {
     bool menu_open, menu_core_opts;
     Menu menu;
     int slot;
-    SDL_Texture *slot_thumb;
+    FeImage *slot_thumb;
     int slot_thumb_slot;
-    float menu_anim;
+    FeImage *logo;        /* the system's logo, for the quick menu header */
     uint32_t suppress;    /* buttons held when the menu closed: ignored until released */
 
     /* sram */
@@ -142,5 +142,6 @@ void sram_save(Runner *r, bool force);
 void qmenu_open(Runner *r);
 void qmenu_update(Runner *r);
 void qmenu_draw(Runner *r);
+void qmenu_free(Runner *r);
 
 void runner_exit(Runner *r);

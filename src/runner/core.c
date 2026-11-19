@@ -171,7 +171,7 @@ static bool environment(unsigned cmd, void *data) {
         *(bool *)data = r->ff || r->ff_hold;
         return true;
     case RETRO_ENVIRONMENT_SET_MESSAGE:
-        ui_toast(((const struct retro_message *)data)->msg);
+        fe_toast_show(FE_TOAST_INFO, ((const struct retro_message *)data)->msg);
         return true;
     case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS:
     case RETRO_ENVIRONMENT_SET_CONTROLLER_INFO:
