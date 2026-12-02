@@ -4,13 +4,18 @@
 # <name>_libretro_vita.a. Each one is linked into its own runner (cores/<id>.self) so their
 # identical retro_* symbols never meet.
 #
-# Pick cores with -DCRESCENT_CORES="fceumm;gambatte;gpsp"  (default: the five below).
-# Pin a revision with -DCORE_<id>_TAG=<commit> for reproducible releases.
-#
-# Status: recipe written, NOT yet built against VitaSDK - see docs/ARCHITECTURE.md (Verification).
+# Pick cores with -DEMUSTATION_CORES="fceumm;gambatte;gpsp"  (default: the ten below).
+# The default cores are pinned to the commits the current release was built from (CORE_<id>_TAG
+# below), so a release can be rebuilt exactly. Override one with -DCORE_<id>_TAG=<commit|master>.
+# CORE_<id>_LICENSE is the core's licence file; it ships in the VPK as licenses/<id>.txt.
 include(ExternalProject)
 
-set(CRESCENT_CORES "fceumm;snes9x2010;gambatte;gpsp;genesis_plus_gx" CACHE STRING "libretro cores to build")
+set(EMUSTATION_CORES "fceumm;nestopia;snes9x2005;snes9x2010;supafaust;gambatte;gpsp;vba_next;genesis_plus_gx;picodrive"
+    CACHE STRING "libretro cores to build")
+# Appended to every core's compile line (after the core's own flags, so these win): -O3 and the
+# Vita's CPU, a Cortex-A9 with NEON and hardware floating point.
+set(EMUSTATION_CORE_FLAGS "-O3 -mcpu=cortex-a9 -mtune=cortex-a9 -mfpu=neon -mfloat-abi=hard -DNDEBUG"
+    CACHE STRING "Extra compiler flags for libretro cores")
 
 # ---- libretro-common
 # Cores built with platform=vita use STATIC_LINKING=1 and expect the frontend to provide
@@ -18,8 +23,8 @@ set(CRESCENT_CORES "fceumm;snes9x2010;gambatte;gpsp;genesis_plus_gx" CACHE STRIN
 include(FetchContent)
 FetchContent_Declare(libretro_common
   GIT_REPOSITORY https://github.com/libretro/libretro-common.git
-  GIT_TAG master
-  GIT_SHALLOW TRUE)
+  GIT_TAG ae22debd425c33fe355ac2e51d9a140d7e8b3fa6
+  GIT_SHALLOW FALSE)  # pinned commit: needs a full clone
 FetchContent_GetProperties(libretro_common)
 if(NOT libretro_common_POPULATED)
   FetchContent_Populate(libretro_common)
@@ -47,9 +52,14 @@ set(CORE_fceumm            "https://github.com/libretro/libretro-fceumm.git|Make
 set(CORE_nestopia          "https://github.com/libretro/nestopia.git|Makefile|-C libretro")
 set(CORE_snes9x2010        "https://github.com/libretro/snes9x2010.git|Makefile|")
 set(CORE_snes9x2005        "https://github.com/libretro/snes9x2005.git|Makefile|")
+# Supafaust (Mednafen's snes_faust): draws the picture on other CPU cores; Rinnegatamante's fork
+# has a platform=vita target. Heavier per core than Snes9x, but uses more of the Vita's four.
+set(CORE_supafaust         "https://github.com/Rinnegatamante/supafaust.git|Makefile|")
 set(CORE_gambatte          "https://github.com/libretro/gambatte-libretro.git|Makefile.libretro|")
 set(CORE_gpsp              "https://github.com/libretro/gpsp.git|Makefile|")
-set(CORE_mgba              "https://github.com/libretro/mgba.git|Makefile.libretro|")
+# mgba: libretro/mgba now builds with CMake only (no Makefile.libretro), and it is too heavy for
+# full speed on the Vita anyway; VBA Next is the second GBA emulator instead.
+set(CORE_vba_next          "https://github.com/libretro/vba-next.git|Makefile.libretro|")
 set(CORE_genesis_plus_gx   "https://github.com/libretro/Genesis-Plus-GX.git|Makefile.libretro|")
 set(CORE_picodrive         "https://github.com/libretro/picodrive.git|Makefile.libretro|")
 set(CORE_mednafen_pce_fast "https://github.com/libretro/beetle-pce-fast-libretro.git|Makefile|")
@@ -57,7 +67,45 @@ set(CORE_race              "https://github.com/libretro/RACE.git|Makefile|")
 set(CORE_mednafen_wswan    "https://github.com/libretro/beetle-wswan-libretro.git|Makefile|")
 set(CORE_stella2014        "https://github.com/libretro/stella2014-libretro.git|Makefile|")
 
-foreach(core ${CRESCENT_CORES})
+# Pinned revisions (update together, rebuild, test on hardware, then release).
+set(CORE_fceumm_TAG          fb919fb6fa881aaa6279b765d480220579e5c606 CACHE STRING "")
+set(CORE_nestopia_TAG        d613c2c38f6d30aea69394f62d26a45a8a0932dc CACHE STRING "")
+set(CORE_snes9x2005_TAG      a79dfe9047e7fec58808aefe48ad2bf499c7af11 CACHE STRING "")
+set(CORE_snes9x2010_TAG      82904a95e9bab2c3e63395e4b9ece8fdca8b785d CACHE STRING "")
+set(CORE_supafaust_TAG       565a5a31cbbdeec70a2def101b3e0f5be70c9d65 CACHE STRING "")
+set(CORE_gambatte_TAG        b14881d382d251c75dcf465ccc9e0f1e1bb39ca9 CACHE STRING "")
+set(CORE_gpsp_TAG            5819380c2ffb0900219d700a382ee68c464ebb99 CACHE STRING "")
+set(CORE_vba_next_TAG        3368846492beb2632d8d6b013582abb3b720689e CACHE STRING "")
+set(CORE_genesis_plus_gx_TAG 51348f65738b0c75f4b8b4488fbc67645e3769af CACHE STRING "")
+set(CORE_picodrive_TAG       1890c2932234c9d30f4cd3851d02228baae8f09e CACHE STRING "")
+
+# Licence files, relative to each core's source root.
+set(CORE_fceumm_LICENSE          Copying)
+set(CORE_nestopia_LICENSE        COPYING)
+set(CORE_snes9x2005_LICENSE      copyright)
+set(CORE_snes9x2010_LICENSE      LICENSE.txt)
+set(CORE_supafaust_LICENSE       COPYING)
+set(CORE_gambatte_LICENSE        COPYING)
+set(CORE_gpsp_LICENSE            COPYING)
+set(CORE_vba_next_LICENSE        LICENSE)
+set(CORE_genesis_plus_gx_LICENSE LICENSE.txt)
+set(CORE_picodrive_LICENSE       COPYING)
+set(CORE_mednafen_pce_fast_LICENSE COPYING)
+set(CORE_race_LICENSE            license.txt)
+set(CORE_mednafen_wswan_LICENSE  COPYING)
+set(CORE_stella2014_LICENSE      stella/license.txt)
+
+# Some core Makefiles use $(CURDIR) unquoted (PicoDrive), so core sources must live in a path
+# without spaces. When the build folder has one ("VITA PROJECTS"), they go in a per-build cache.
+if(CMAKE_BINARY_DIR MATCHES " ")
+  string(MD5 _bhash "${CMAKE_BINARY_DIR}")
+  string(SUBSTRING ${_bhash} 0 8 _bhash)
+  set(EMUSTATION_CORE_SRC_ROOT "$ENV{HOME}/.cache/emustation-cores/${_bhash}")
+else()
+  set(EMUSTATION_CORE_SRC_ROOT "${CMAKE_BINARY_DIR}/cores")
+endif()
+
+foreach(core ${EMUSTATION_CORES})
   if(NOT DEFINED CORE_${core})
     message(FATAL_ERROR "Unknown core '${core}'. Add a CORE_${core} entry to cores/cores.cmake.")
   endif()
@@ -74,15 +122,24 @@ foreach(core ${CRESCENT_CORES})
     set(CORE_${core}_TAG "master")
   endif()
 
-  set(src ${CMAKE_BINARY_DIR}/cores/${core})
+  # a shallow clone can only fetch a branch or tag, not a pinned commit
+  if(CORE_${core}_TAG MATCHES "^[0-9a-f]+$")
+    set(shallow FALSE)
+  else()
+    set(shallow TRUE)
+  endif()
+  set(src ${EMUSTATION_CORE_SRC_ROOT}/${core})
   ExternalProject_Add(build_${core}
     GIT_REPOSITORY ${repo}
     GIT_TAG ${CORE_${core}_TAG}
-    GIT_SHALLOW TRUE
+    GIT_SHALLOW ${shallow}
     SOURCE_DIR ${src}
     CONFIGURE_COMMAND ""
     BUILD_IN_SOURCE TRUE
-    BUILD_COMMAND make -f ${makefile} ${extra} platform=vita -j8
+    # tools/vita-cc holds stand-ins for arm-vita-eabi-gcc/g++ that append the Vita tuning flags
+    BUILD_COMMAND ${CMAKE_COMMAND} -E env "PATH=${CMAKE_SOURCE_DIR}/tools/vita-cc:$ENV{PATH}"
+                  "EMUSTATION_CORE_FLAGS=${EMUSTATION_CORE_FLAGS}" "EMUSTATION_VITASDK_BIN=$ENV{VITASDK}/bin"
+                  make -f ${makefile} ${extra} platform=vita -j8
     # Hide everything but retro_* so core internals never clash (see tools/isolate_core.sh).
     INSTALL_COMMAND ${CMAKE_SOURCE_DIR}/tools/isolate_core.sh ${CMAKE_BINARY_DIR}/libcore_${core}.a
     BUILD_BYPRODUCTS ${CMAKE_BINARY_DIR}/libcore_${core}.a

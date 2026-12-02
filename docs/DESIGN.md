@@ -1,16 +1,16 @@
-# Crescent design
+# EmuStation design
 
-Crescent is drawn entirely with **Felt** (`../felt`), the shared design system for these Vita
-apps. Felt's rules apply everywhere (`../felt/docs/DESIGN.md`): the 8 px grid, the screen frame,
+EmuStation is drawn entirely with **Astro** (`../astro`), the shared design system for these Vita
+apps. Astro's rules apply everywhere (`../astro/docs/DESIGN.md`): the 8 px grid, the screen frame,
 focus that rises into the light, selected ≠ focused, the PlayStation button grammar, and every
-screen fully usable by buttons and by touch. This file covers only what is Crescent's own.
+screen fully usable by buttons and by touch. This file covers only what is EmuStation's own.
 
 Specimens of every screen are in `design/specimens/`; re-render them with `tools/specimens.sh`.
 
 ## Palette
-`assets/theme.md`: Felt's colours with one change, the **Moonlight** gold accent first (dark
-`#F0CB7A` on `#2B1E04`, light `#845D00` on white). Themes are Felt's three modes: Dusk (default),
-Daylight and Ink. Check the palette after any change with `felt_theme check assets/theme.md`.
+`assets/theme.md`: Astro's colours with one change, the **Moonlight** gold accent first (dark
+`#F0CB7A` on `#2B1E04`, light `#845D00` on white). Themes are Astro's three modes: Dusk (default),
+Daylight and Ink. Check the palette after any change with `astro_theme check assets/theme.md`.
 
 ## Screens
 - **Library**: the last game played as a hero (art 176, title, play time, resume point, Resume /

@@ -6,7 +6,7 @@
 #define MAX_CORES_PER_SYSTEM 3
 
 typedef struct CoreInfo {
-    const char *id;        /* runner binary name: app0:cores/<id>.self */
+    const char *id;        /* runner binary name: app0:<id>_libretro.self */
     const char *name;      /* shown in UI */
 } CoreInfo;
 

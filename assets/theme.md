@@ -1,10 +1,10 @@
-# Crescent
+# EmuStation
 
-A Felt palette. A theme is colour only: spacing, sizes, type and motion are fixed by
-Felt and nothing in this file can change them.
+A Astro palette. A theme is colour only: spacing, sizes, type and motion are fixed by
+Astro and nothing in this file can change them.
 
 Colours are `#RRGGBB`, or `#RRGGBBAA` for tokens drawn see-through. Every mode needs
-every token. Check this file with `felt_theme check <file>`: it must pass the contrast
+every token. Check this file with `astro_theme check <file>`: it must pass the contrast
 rules noted beside each token.
 
 ## Dusk
@@ -29,7 +29,7 @@ The default: for dim rooms and handheld play.
 | `warning` | #FFCC80 | Warning |
 | `danger` | #FF9393 | Destructive actions and errors (4.5:1) |
 | `on_danger` | #2E0B0E | Text on danger |
-| `shadow` | #060408 | Shadow ink (Felt sets the strength) |
+| `shadow` | #060408 | Shadow ink (Astro sets the strength) |
 | `scrim` | #0B080EA3 | Dims the screen behind dialogs and sheets |
 | `glyph_bg` | #3B3443 | Button-glyph discs in hints |
 | `glyph_fg` | #F7F1EB | Glyphs on those discs |
@@ -57,7 +57,7 @@ Light: for bright places.
 | `warning` | #8A5200 | Warning |
 | `danger` | #BF3129 | Destructive actions and errors (4.5:1) |
 | `on_danger` | #FFFFFF | Text on danger |
-| `shadow` | #2B1838 | Shadow ink (Felt sets the strength) |
+| `shadow` | #2B1838 | Shadow ink (Astro sets the strength) |
 | `scrim` | #1C17225C | Dims the screen behind dialogs and sheets |
 | `glyph_bg` | #2B2531 | Button-glyph discs in hints |
 | `glyph_fg` | #FFFFFF | Glyphs on those discs |
@@ -85,7 +85,7 @@ True black ground for OLED Vitas.
 | `warning` | #FFCC80 | Warning |
 | `danger` | #FF9393 | Destructive actions and errors (4.5:1) |
 | `on_danger` | #2E0B0E | Text on danger |
-| `shadow` | #060408 | Shadow ink (Felt sets the strength) |
+| `shadow` | #060408 | Shadow ink (Astro sets the strength) |
 | `scrim` | #0B080EA3 | Dims the screen behind dialogs and sheets |
 | `glyph_bg` | #2E2934 | Button-glyph discs in hints |
 | `glyph_fg` | #F7F1EB | Glyphs on those discs |

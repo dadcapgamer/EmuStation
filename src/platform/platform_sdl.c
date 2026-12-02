@@ -16,11 +16,11 @@ bool plat_init(Platform *p, const char *title) {
         LOG("SDL_Init: %s", SDL_GetError());
         return false;
     }
-    const char *scale = getenv("CRESCENT_SCALE");
+    const char *scale = getenv("EMUSTATION_SCALE");
     int s = scale ? atoi(scale) : 1;
     if (s < 1) s = 1;
     p->window = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                                 SCREEN_W * s, SCREEN_H * s, getenv("CRESCENT_SHOT") ? 0 : SDL_WINDOW_ALLOW_HIGHDPI);
+                                 SCREEN_W * s, SCREEN_H * s, getenv("EMUSTATION_SHOT") ? 0 : SDL_WINDOW_ALLOW_HIGHDPI);
     if (!p->window) { LOG("window: %s", SDL_GetError()); return false; }
     p->renderer = SDL_CreateRenderer(p->window, -1, SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC |
                                                     SDL_RENDERER_TARGETTEXTURE);

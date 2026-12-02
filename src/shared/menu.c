@@ -4,8 +4,8 @@
 #include <math.h>
 #include <string.h>
 
-#define HEADER_H FE_U(4)     /* section title row */
-#define HEADER_GAP FE_U(3)   /* space above a section after the first */
+#define HEADER_H AS_U(4)     /* section title row */
+#define HEADER_GAP AS_U(3)   /* space above a section after the first */
 
 void menu_reset(Menu *m, const char *title, const char *subtitle) {
     int sel = m->sel, shown = m->shown;
@@ -39,7 +39,7 @@ static bool selectable(const MenuItem *it) { return !it->header && !it->disabled
 static void move(Menu *m, int dir) {
     for (int k = 0; k < m->count; k++) {
         int next = m->sel + dir;
-        if (next < 0 || next >= m->count) return;   /* stop at the ends, like every Felt list */
+        if (next < 0 || next >= m->count) return;   /* stop at the ends, like every Astro list */
         m->sel = next;
         if (selectable(&m->items[m->sel])) return;
     }
@@ -57,25 +57,25 @@ static void fix_sel(Menu *m) {
 MenuAction menu_input(Menu *m, int *id) {
     if (!m->active || !m->count) return MENU_NONE;
     fix_sel(m);
-    if (fe_nav(FE_UP)) move(m, -1);
-    if (fe_nav(FE_DOWN)) move(m, 1);
+    if (as_nav(AS_UP)) move(m, -1);
+    if (as_nav(AS_DOWN)) move(m, 1);
     const MenuItem *it = &m->items[m->sel];
     *id = it->id;
-    if (fe_pressed(FE_BACK)) return MENU_CLOSE;
+    if (as_pressed(AS_BACK)) return MENU_CLOSE;
     bool steps = it->cycler || it->toggle;
-    if (steps && fe_nav(FE_LEFT)) return MENU_LEFT;
-    if (steps && (fe_nav(FE_RIGHT) || fe_pressed(FE_CONFIRM))) return MENU_RIGHT;
-    if (fe_pressed(FE_CONFIRM) && selectable(it)) return MENU_ACTIVATE;
+    if (steps && as_nav(AS_LEFT)) return MENU_LEFT;
+    if (steps && (as_nav(AS_RIGHT) || as_pressed(AS_CONFIRM))) return MENU_RIGHT;
+    if (as_pressed(AS_CONFIRM) && selectable(it)) return MENU_ACTIVATE;
     return MENU_NONE;
 }
 
-FeRowSpec menu_spec(const MenuItem *it) {
-    FeRowSpec r = { it->icon, it->label, NULL, *it->value ? it->value : NULL, FE_ACC_NONE,
+AsRowSpec menu_spec(const MenuItem *it) {
+    AsRowSpec r = { it->icon, it->label, NULL, *it->value ? it->value : NULL, AS_ACC_NONE,
                     it->on, it->danger, it->disabled, false, NULL };
-    if (it->toggle) r.acc = FE_ACC_TOGGLE;
-    else if (it->cycler) r.acc = FE_ACC_CYCLE;
-    else if (it->chevron) r.acc = FE_ACC_CHEVRON;
-    else if (*it->value) r.acc = FE_ACC_VALUE;
+    if (it->toggle) r.acc = AS_ACC_TOGGLE;
+    else if (it->cycler) r.acc = AS_ACC_CYCLE;
+    else if (it->chevron) r.acc = AS_ACC_CHEVRON;
+    else if (*it->value) r.acc = AS_ACC_VALUE;
     return r;
 }
 
@@ -90,9 +90,9 @@ static float layout(const Menu *m, float *ys) {
             y += HEADER_H;
             continue;
         }
-        y += FE_HALF;   /* the group card's inner padding */
-        while (i < m->count && !m->items[i].header) { ys[i++] = y; y += FE_H_ROW; }
-        y += FE_HALF;
+        y += AS_HALF;   /* the group card's inner padding */
+        while (i < m->count && !m->items[i].header) { ys[i++] = y; y += AS_H_ROW; }
+        y += AS_HALF;
     }
     return y;
 }
@@ -102,43 +102,43 @@ float menu_rows_h(const Menu *m) {
     return layout(m, ys);
 }
 
-MenuAction menu_rows(Menu *m, FeId id, FeRect r, int *item_id) {
+MenuAction menu_rows(Menu *m, AsId id, AsRect r, int *item_id) {
     fix_sel(m);
     float ys[MENU_MAX];
     float total = layout(m, ys);
-    float max = FE_MAX(0.f, total - r.h);
+    float max = AS_MAX(0.f, total - r.h);
     /* keep the selection in view when buttons move it (40% from the top, like a reading line) */
     if (m->shown != m->sel + 1 && m->active && m->count) {
         float sy = ys[m->sel];
-        if (sy < m->scroll + FE_U(2) || sy + FE_H_ROW > m->scroll + r.h - FE_U(2))
-            m->scroll = FE_CLAMP(sy - r.h * 0.4f, 0.f, max);
+        if (sy < m->scroll + AS_U(2) || sy + AS_H_ROW > m->scroll + r.h - AS_U(2))
+            m->scroll = AS_CLAMP(sy - r.h * 0.4f, 0.f, max);
         m->shown = m->sel + 1;
     }
-    m->scroll = FE_CLAMP(m->scroll, 0.f, max);
-    float pos = fe_touch_scroll(fe_idx(id, 1), r, false, &m->scroll, 1.f, max);
+    m->scroll = AS_CLAMP(m->scroll, 0.f, max);
+    float pos = as_touch_scroll(as_idx(id, 1), r, false, &m->scroll, 1.f, max);
 
     MenuAction act = MENU_NONE;
     /* room for the focus lift and ring around the cards */
-    fe_clip_push(fe_rect(r.x - FE_U(2), r.y - FE_U(1), r.w + FE_U(4), r.h + FE_U(2)));
+    as_clip_push(as_rect(r.x - AS_U(2), r.y - AS_U(1), r.w + AS_U(4), r.h + AS_U(2)));
     int i = 0;
     while (i < m->count) {
         float y = roundf(r.y + ys[i] - pos);
         if (m->items[i].header) {
-            if (y < fe_bottom(r) && y + HEADER_H > r.y)
-                fe_txt_mid(FE_T_HEADING, m->items[i].label, fe_rect(r.x, y, r.w, HEADER_H), fe_theme()->text, FE_AL_LEFT);
+            if (y < as_bottom(r) && y + HEADER_H > r.y)
+                as_txt_mid(AS_T_HEADING, m->items[i].label, as_rect(r.x, y, r.w, HEADER_H), as_theme()->text, AS_AL_LEFT);
             i++;
             continue;
         }
         int start = i;
-        FeRowSpec rows[MENU_MAX];
+        AsRowSpec rows[MENU_MAX];
         while (i < m->count && !m->items[i].header) { rows[i - start] = menu_spec(&m->items[i]); i++; }
         int n = i - start;
-        float gy = y - FE_HALF;
-        if (gy < fe_bottom(r) + FE_U(1) && gy + fe_group_h(rows, n) > r.y - FE_U(1)) {
-            FeHit hit;
+        float gy = y - AS_HALF;
+        if (gy < as_bottom(r) + AS_U(1) && gy + as_group_h(rows, n) > r.y - AS_U(1)) {
+            AsHit hit;
             int focused = m->active && m->sel >= start && m->sel < i ? m->sel - start : -1;
-            fe_group(fe_idx(id, 100 + start), r.x, gy, r.w, rows, n, focused, &hit);
-            if (hit.gesture == FE_G_TAP && hit.index >= 0) {
+            as_group(as_idx(id, 100 + start), r.x, gy, r.w, rows, n, focused, &hit);
+            if (hit.gesture == AS_G_TAP && hit.index >= 0) {
                 const MenuItem *it = &m->items[start + hit.index];
                 if (selectable(it)) {
                     m->sel = start + hit.index;
@@ -150,7 +150,7 @@ MenuAction menu_rows(Menu *m, FeId id, FeRect r, int *item_id) {
             }
         }
     }
-    fe_clip_pop();
-    if (max > 0) fe_scrollbar(fe_rect(fe_right(r) + FE_U(2), r.y, FE_HALF, r.h), pos, r.h, total);
+    as_clip_pop();
+    if (max > 0) as_scrollbar(as_rect(as_right(r) + AS_U(2), r.y, AS_HALF, r.h), pos, r.h, total);
     return act;
 }

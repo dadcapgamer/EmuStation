@@ -13,31 +13,47 @@
 #include <stdio.h>
 #include <string.h>
 
-#define ROWS_W FE_U(66)
+#define ROWS_W AS_U(66)
 
-enum { ST_OPT_BASE = 1000, ST_VERSION = 1, ST_DATA, ST_CORES, ST_LOGOS };
+enum { ST_OPT_BASE = 1000, ST_CORE_BASE = 500, ST_VERSION = 1, ST_DATA, ST_CORES, ST_LOGOS };
 
-static FeIcon icon_for(const char *key) {
-    static const struct { const char *k; FeIcon f; } map[] = {
-        { "display.aspect", fe_icon_display }, { "display.scale", fe_icon_grid }, { "display.filter", fe_icon_image },
-        { "display.show_fps", fe_icon_info }, { "audio.enabled", fe_icon_volume }, { "audio.volume", fe_icon_volume },
-        { "emu.autosave", fe_icon_download }, { "emu.autoload", fe_icon_play }, { "emu.sram_interval", fe_icon_clock },
-        { "emu.ff_speed", fe_icon_next }, { "emu.cpu_clock", fe_icon_refresh }, { "input.analog_dpad", fe_icon_gamepad },
-        { "input.swap_ab", fe_icon_gamepad }, { "input.menu_combo", fe_icon_more }, { "input.rear_touch", fe_icon_gamepad },
-        { "ui.theme", fe_icon_moon }, { "ui.confirm", fe_icon_check }, { "ui.sort", fe_icon_list },
-        { "ui.show_empty", fe_icon_folder }, { "ui.animations", fe_icon_refresh }, { "ui.clock_24h", fe_icon_clock },
+static AsIcon icon_for(const char *key) {
+    static const struct { const char *k; AsIcon f; } map[] = {
+        { "display.aspect", as_icon_display }, { "display.scale", as_icon_grid }, { "display.filter", as_icon_image },
+        { "display.show_fps", as_icon_info }, { "audio.enabled", as_icon_volume }, { "audio.volume", as_icon_volume },
+        { "emu.autosave", as_icon_download }, { "emu.autoload", as_icon_play }, { "emu.sram_interval", as_icon_clock },
+        { "emu.ff_speed", as_icon_next }, { "emu.cpu_clock", as_icon_refresh }, { "input.analog_dpad", as_icon_gamepad },
+        { "input.swap_ab", as_icon_gamepad }, { "input.menu_combo", as_icon_more }, { "input.rear_touch", as_icon_gamepad },
+        { "ui.theme", as_icon_moon }, { "ui.accent", as_icon_sun }, { "ui.confirm", as_icon_check }, { "ui.sort", as_icon_list },
+        { "ui.show_empty", as_icon_folder }, { "ui.animations", as_icon_refresh }, { "ui.clock_24h", as_icon_clock },
     };
     for (size_t i = 0; i < ARRAY_LEN(map); i++) if (!strcmp(map[i].k, key)) return map[i].f;
-    return fe_icon_gear;
+    return as_icon_gear;
+}
+
+/* The home Settings tab holds only app-wide options. Picture, sound, speed and CPU options belong
+ * to a system or a game: they live in each system's settings (Systems tab, then Triangle) and in
+ * the in-game quick menu. A leading "#" starts a group. */
+static const char *const k_home[] = {
+    "#Appearance", "ui.theme", "ui.accent", "ui.animations", "ui.clock_24h",
+    "#Library",    "ui.sort", "ui.show_empty",
+    "#Controls",   "ui.confirm", "input.swap_ab", "input.analog_dpad", "input.menu_combo", "input.rear_touch",
+    "#Saving",     "emu.autoload", "emu.autosave", "emu.sram_interval",
+};
+
+static int def_index(const char *key) {
+    for (int i = 0; i < settings_count(); i++) if (!strcmp(settings_def(i)->key, key)) return i;
+    return -1;
 }
 
 static void build(App *a) {
     Menu *m = &a->settings;
     menu_reset(m, "Settings", NULL);
-    const char *cat = "";
-    for (int i = 0; i < settings_count(); i++) {
+    for (size_t k = 0; k < ARRAY_LEN(k_home); k++) {
+        if (k_home[k][0] == '#') { menu_add_header(m, k_home[k] + 1); continue; }
+        int i = def_index(k_home[k]);
+        if (i < 0) continue;
         const OptionDef *d = settings_def(i);
-        if (strcmp(cat, d->category)) { cat = d->category; menu_add_header(m, cat); }
         int v = settings_get(d->key, NULL);
         char val[64];
         settings_value_label(d, v, val, sizeof(val));
@@ -46,9 +62,19 @@ static void build(App *a) {
         if (d->type == OPT_BOOL) { it->toggle = true; it->on = v != 0; }
         else it->cycler = true;
     }
+    /* one row per system that has an emulator in this build; the same choice as the system sheet */
+    menu_add_header(m, "Emulators");
+    for (int i = 0; i < system_count(); i++) {
+        const SystemInfo *si = system_get(i);
+        int n = settings_installed_cores(si);
+        if (!n) continue;
+        MenuItem *it = menu_add(m, ST_CORE_BASE + i, si->name, system_core(si, settings_core_for(si->id))->name);
+        it->icon = as_icon_gamepad;
+        it->cycler = n > 1;
+    }
     menu_add_header(m, "About");
-    menu_add(m, ST_VERSION, "Version", CRESCENT_VERSION)->icon = fe_icon_info;
-    menu_add(m, ST_DATA, "Data folder", paths_root())->icon = fe_icon_folder;
+    menu_add(m, ST_VERSION, "Version", EMUSTATION_VERSION)->icon = as_icon_info;
+    menu_add(m, ST_DATA, "Data folder", paths_root())->icon = as_icon_folder;
     int cores = 0;
     for (int i = 0; i < system_count(); i++) {
         const SystemInfo *s = system_get(i);
@@ -56,8 +82,8 @@ static void build(App *a) {
     }
     char nc[32];
     snprintf(nc, sizeof(nc), "%d installed", cores);
-    menu_add(m, ST_CORES, "Emulators", nc)->icon = fe_icon_gamepad;
-    menu_add(m, ST_LOGOS, "System logos", "HVR88")->icon = fe_icon_star;
+    menu_add(m, ST_CORES, "Emulators", nc)->icon = as_icon_gamepad;
+    menu_add(m, ST_LOGOS, "System logos", "HVR88")->icon = as_icon_star;
     m->active = true;
 }
 
@@ -67,7 +93,13 @@ void settings_enter(App *a) {
 }
 
 static void change(App *a, MenuAction act, int id) {
-    if (act == MENU_NONE || act == MENU_CLOSE || id < ST_OPT_BASE) return;
+    if (act == MENU_NONE || act == MENU_CLOSE) return;
+    if (id >= ST_CORE_BASE && id < ST_OPT_BASE) {
+        settings_cycle_core(system_get(id - ST_CORE_BASE), act == MENU_LEFT ? -1 : 1);
+        build(a);
+        return;
+    }
+    if (id < ST_OPT_BASE) return;
     const OptionDef *d = settings_def(id - ST_OPT_BASE);
     int dir = act == MENU_LEFT ? -1 : 1;
     int v = settings_get(d->key, NULL);
@@ -75,7 +107,7 @@ static void change(App *a, MenuAction act, int id) {
     case OPT_ENUM: v = (v + dir + d->count) % d->count; break;
     case OPT_BOOL: v = !v; break;
     case OPT_INT: v = CLAMP(v + dir * d->step, d->min, d->max); break;
-    case OPT_THEME: v = (v + dir + FE_MODE_COUNT) % FE_MODE_COUNT; break;
+    case OPT_THEME: v = (v + dir + AS_MODE_COUNT) % AS_MODE_COUNT; break;
     }
     settings_set(d->key, NULL, v);
     if (!strncmp(d->key, "ui.", 3)) prefs_apply();
@@ -88,31 +120,47 @@ static const char *help_for(const MenuItem *it, const char **note) {
     *note = NULL;
     if (it->id >= ST_OPT_BASE) {
         const OptionDef *d = settings_def(it->id - ST_OPT_BASE);
-        if (d->per_system) *note = "Can be changed per system: Systems tab, then Triangle.";
+        if (d->per_system) *note = "This is the default for every system. Change it for one system in the Systems tab with Triangle.";
         if (d->help) return d->help;
         return d->type == OPT_BOOL ? "Press to switch on or off." : "Use left and right to change.";
+    }
+    if (it->id >= ST_CORE_BASE && it->id < ST_OPT_BASE) {
+        *note = "This is the default for the system. A game can use a different one: open its details with Triangle.";
+        const SystemInfo *si = system_get(it->id - ST_CORE_BASE);
+        const char *c = settings_core_for(si->id);
+        if (!strcmp(c, "snes9x2005")) return "Fast and light: runs nearly every SNES game at full speed on the Vita. Default.";
+        if (!strcmp(c, "snes9x2010")) return "More accurate than Snes9x 2005, but heavier: some games slow down on the Vita.";
+        if (!strcmp(c, "supafaust")) return "Spreads the work over the Vita's processor cores. Worth trying for Super FX games like Yoshi's Island.";
+        if (!strcmp(c, "picodrive")) return "Fast, built for ARM processors like the Vita's. Default for Mega Drive.";
+        if (!strcmp(c, "genesis_plus_gx")) return "Very accurate Sega emulator. Heavier than PicoDrive on Mega Drive games.";
+        if (!strcmp(c, "gpsp")) return "Fastest GBA emulator on the Vita, using a recompiler. Default.";
+        if (!strcmp(c, "vba_next")) return "Interpreter-based GBA emulator: try it when a game misbehaves in gpSP. Slower.";
+        if (!strcmp(c, "fceumm")) return "Fast and compatible NES emulator. Default.";
+        if (!strcmp(c, "nestopia")) return "Very accurate NES emulator, a little heavier than FCEUmm.";
+        if (!strcmp(c, "gambatte")) return "Accurate and fast Game Boy emulator. Default.";
+        return "The emulator used for this system's games. Use left and right to change.";
     }
     switch (it->id) {
     case ST_LOGOS: return "Monochrome system logos by HVR88, from github.com/HVR88/Monochrome-Gaming-Logos. "
                           "Logos are trademarks of their owners and are used for identification only.";
     case ST_DATA: return "ROMs, box art, saves, states and settings all live here.";
     case ST_CORES: return "Each system's emulator can be changed in its system settings.";
-    default: return "Crescent, a libretro frontend for the PlayStation Vita.";
+    default: return "EmuStation, a libretro frontend for the PlayStation Vita.";
     }
 }
 
-void settings_body(App *a, FeRect body) {
+void settings_body(App *a, AsRect body) {
     Menu *m = &a->settings;
-    fe_ambient(fe_hexa(0, 0));
+    as_ambient(as_hexa(0, 0));
     if (a->live) {
         int id = 0;
         MenuAction act = menu_input(m, &id);
         change(a, act, id);
     }
-    FeRect rows = fe_cut_left(&body, ROWS_W);
-    fe_cut_left(&body, FE_U(4));
+    AsRect rows = as_cut_left(&body, ROWS_W);
+    as_cut_left(&body, AS_U(4));
     int id = 0;
-    MenuAction act = menu_rows(m, fe_id("settings.rows"), rows, &id);
+    MenuAction act = menu_rows(m, as_id("settings.rows"), rows, &id);
     if (a->live) change(a, act, id);
 
     /* what the focused row does, in a card beside the list */
@@ -120,20 +168,20 @@ void settings_body(App *a, FeRect body) {
     if (it && !it->header) {
         const char *note;
         const char *help = help_for(it, &note);
-        float w = body.w - 2 * FE_U(3);
-        float hh = fe_txt_wrap(FE_T_CALLOUT, help, 0, 0, w, fe_hexa(0, 0), FE_AL_LEFT, 0);
-        float nh = note ? FE_U(2) + fe_txt_wrap(FE_T_META, note, 0, 0, w, fe_hexa(0, 0), FE_AL_LEFT, 0) : 0;
-        float h = fe_ceil8(FE_U(3) + FE_U(3) + FE_U(2) + hh + nh + FE_U(3));
-        FeRect card = fe_rect(body.x, body.y + FE_HALF, body.w, h);
-        fe_card(card);
-        FeRect c = fe_inset(card, FE_U(3));
-        FeRect head = fe_cut_top(&c, FE_U(3));
-        if (it->icon) { it->icon(head.x + FE_GLYPH * 0.5f, fe_cy(head), FE_GLYPH, TH->accent_text); fe_cut_left(&head, FE_GLYPH + FE_U(2)); }
-        fe_txt_mid(FE_T_LABEL, it->label, head, TH->text, FE_AL_LEFT);
-        fe_cut_top(&c, FE_U(2));
-        float y = c.y + fe_txt_wrap(FE_T_CALLOUT, help, c.x, c.y, c.w, TH->text2, FE_AL_LEFT, 0);
-        if (note) fe_txt_wrap(FE_T_META, note, c.x, y + FE_U(2), c.w, TH->text3, FE_AL_LEFT, 0);
+        float w = body.w - 2 * AS_U(3);
+        float hh = as_txt_wrap(AS_T_CALLOUT, help, 0, 0, w, as_hexa(0, 0), AS_AL_LEFT, 0);
+        float nh = note ? AS_U(2) + as_txt_wrap(AS_T_META, note, 0, 0, w, as_hexa(0, 0), AS_AL_LEFT, 0) : 0;
+        float h = as_ceil8(AS_U(3) + AS_U(3) + AS_U(2) + hh + nh + AS_U(3));
+        AsRect card = as_rect(body.x, body.y + AS_HALF, body.w, h);
+        as_card(card);
+        AsRect c = as_inset(card, AS_U(3));
+        AsRect head = as_cut_top(&c, AS_U(3));
+        if (it->icon) { it->icon(head.x + AS_GLYPH * 0.5f, as_cy(head), AS_GLYPH, TH->accent_text); as_cut_left(&head, AS_GLYPH + AS_U(2)); }
+        as_txt_mid(AS_T_LABEL, it->label, head, TH->text, AS_AL_LEFT);
+        as_cut_top(&c, AS_U(2));
+        float y = c.y + as_txt_wrap(AS_T_CALLOUT, help, c.x, c.y, c.w, TH->text2, AS_AL_LEFT, 0);
+        if (note) as_txt_wrap(AS_T_META, note, c.x, y + AS_U(2), c.w, TH->text3, AS_AL_LEFT, 0);
     }
-    FeHint h[] = { { FE_L, FE_R, "Switch tab" }, { FE_LEFT, FE_RIGHT, "Change" } };
-    app_hints(a, h, 2);
+    AsHint h[] = { { AS_L, AS_R, "Switch tab" }, { AS_LEFT, AS_RIGHT, "Change" }, { AS_START, 0, "Back" } };
+    app_hints(a, h, 3);
 }

@@ -16,7 +16,7 @@
 
 /* Memory budget (see docs/ARCHITECTURE.md §Memory). The frontend is light; runners override
  * these in runner_main.c because cores (gpSP's dynarec cache, ROM buffers) need more. */
-#ifndef CRESCENT_RUNNER
+#ifndef EMUSTATION_RUNNER
 unsigned int _newlib_heap_size_user = 96 * 1024 * 1024;
 #endif
 unsigned int sceLibcHeapSize = 4 * 1024 * 1024;

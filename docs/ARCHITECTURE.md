@@ -1,6 +1,6 @@
-# Crescent architecture
+# EmuStation architecture
 
-Crescent is a libretro frontend for the PlayStation Vita. You pick a system, pick a game and play,
+EmuStation is a libretro frontend for the PlayStation Vita. You pick a system, pick a game and play,
 with save states, display options and themes. The design borrows from EMU4Vita (pick a system,
 then a game), RetroArch (libretro cores, quick menu) and Android/Linux handheld frontends (a
 carousel home screen and a "continue playing" shelf).
@@ -9,9 +9,9 @@ carousel home screen and a "continue playing" shelf).
 
 ```
 app0:eboot.bin                 frontend: carousel, game lists, settings
-app0:cores/gpsp.self           runner + gpSP linked in statically
-app0:cores/gambatte.self       runner + Gambatte
-app0:cores/...                 one per core
+app0:gpsp_libretro.self        runner + gpSP linked in statically
+app0:gambatte_libretro.self    runner + Gambatte
+app0:<core>_libretro.self      one per core
 ```
 
 **Why not one binary?** Homebrew on the Vita cannot `dlopen`, and every libretro core exports the
@@ -21,7 +21,7 @@ EMU4Vita solve this the same way.
 **The hand-off** (`src/common/launch.c`):
 
 1. Before it exits, the frontend writes `session.ini` (the focused system and game), then calls
-   `sceAppMgrLoadExec("app0:cores/<core>.self", ["--system", id, "--rom", path, ("--fresh")])`.
+   `sceAppMgrLoadExec("app0:<core>_libretro.self", ["--system", id, "--rom", path, ("--fresh")])`.
 2. The runner plays the game. On exit it flushes the battery save, writes the auto state, adds
    play time to `library.ini`, then calls `sceAppMgrLoadExec("app0:eboot.bin", ["--return"])`.
 3. The frontend reads `session.ini` and comes back with the same game focused.
@@ -29,7 +29,7 @@ EMU4Vita solve this the same way.
 Each process gets the whole memory budget to itself, and a crashing core can't corrupt the
 frontend's state.
 
-On desktop the same flow uses `execv`, and a single `crescent_runner` loads
+On desktop the same flow uses `execv`, and a single `emustation_runner` loads
 `cores/<core>_libretro.dylib` with `dlopen`.
 
 ## 2. Source layout
@@ -38,9 +38,9 @@ On desktop the same flow uses `execv`, and a single `crescent_runner` loads
 |---|---|---|
 | `src/common/` | ini store, paths, **system registry**, **settings table**, ROM library, launch hand-off | both |
 | `src/platform/` | `platform.h` + Vita (`sceCtrl`/`sceTouch`/`scePower`) and desktop (SDL keyboard/pad) | both |
-| `../felt/` | **Felt**, the shared Vita design system: drawing, input and touch, motion, components | frontend |
+| `../astro/` | **Astro**, the shared Vita design system: drawing, input and touch, motion, components | frontend |
 | `src/frontend/` | Library / Systems / Favorites / Settings, game lists, sheets, box art and system covers (`covers.c`) | frontend |
-| `src/shared/` | option lists built from data (`menu.c`) and settings applied to Felt (`prefs.c`) | both |
+| `src/shared/` | option lists built from data (`menu.c`) and settings applied to Astro (`prefs.c`) | both |
 | `src/runner/` | libretro host: core loading/env, video, audio, input, states, quick menu | runner |
 | `cores/cores.cmake` | fetches and builds each core with `make platform=vita` | Vita build |
 | `tools/` | test core, headless screenshot script, LiveArea image generator | dev |
@@ -53,25 +53,25 @@ On desktop the same flow uses `execv`, and a single `crescent_runner` loads
   sheet and the in-game quick menu are all generated from that table. A row marked `per_system`
   can be overridden per console (stored as `system.<id>.<key>`). A row marked `runner` also shows
   up in the quick menu.
-- **Themes**: the menus use Felt's three modes (Dusk, Daylight, Ink) with Crescent's palette,
-  `assets/theme.md` (Felt's colours plus the Moonlight gold accent). A palette is colour only;
-  check it with `felt_theme check assets/theme.md`.
+- **Themes**: the menus use Astro's three modes (Dusk, Daylight, Ink) with EmuStation's palette,
+  `assets/theme.md` (Astro's colours plus the Moonlight gold accent). A palette is colour only;
+  check it with `astro_theme check assets/theme.md`.
 
 ## 3. Rendering
 
-Both processes draw with **Felt** (`../felt`, see its `docs/DESIGN.md`) on **SDL2's renderer**,
-which uses GXM on the Vita (`vdpm install sdl2`). Felt owns the window, input and touch; the
-runner reads the physical buttons from `fe_in()->buttons` each frame and draws the game picture
-with plain SDL calls before Felt draws on top.
+Both processes draw with **Astro** (`../astro`, see its `docs/DESIGN.md`) on **SDL2's renderer**,
+which uses GXM on the Vita (`vdpm install sdl2`). Astro owns the window, input and touch; the
+runner reads the physical buttons from `as_in()->buttons` each frame and draws the game picture
+with plain SDL calls before Astro draws on top.
 
 - Shapes are untextured `SDL_RenderGeometry` triangles, batched into one draw call; images and
   text use `SDL_RenderCopy` (see §8 for why). Image corners are baked into the pixels.
 - Text is SDL_ttf (Figtree, OFL), rendered once per string and cached.
-- Box art decodes on a worker thread (`fe_rgba_load`, downscaled to 512 px or less). At most two
+- Box art decodes on a worker thread (`as_rgba_load`, downscaled to 512 px or less). At most two
   images are uploaded per frame, so scrolling never waits on the memory card. Games without art
   get their system's cover: its colours and logo, generated once per system.
 
-Motion is Felt's springs, so every animation can be interrupted and works at any frame rate.
+Motion is Astro's springs, so every animation can be interrupted and works at any frame rate.
 Settings → Interface → Motion turns it off.
 
 ### Game video (`src/runner/video.c`)
@@ -138,7 +138,7 @@ These are starting points and haven't been tested on hardware yet. Check with
 |---|---|
 | Frontend (home, games, settings, sheets) compiles and renders | **Verified on desktop** (macOS, SDL2) with headless screenshots via `tools/shot.sh` |
 | Runner loads a libretro core, video, sharp bilinear, quick menu, save state + thumbnail, battery save | **Verified on desktop** against `tools/testcore` |
-| Vita build: `eboot.bin` + FCEUmm, Snes9x 2010, Gambatte, gpSP, Genesis Plus GX runners → `Crescent.vpk` | **Builds** with VitaSDK 2026.08 (GCC 15.2). Every executable is a valid SELF; SFO has `CRSC00001` and `ATTRIBUTE2=12`; LiveArea images are indexed PNGs of the right sizes |
+| Vita build: `eboot.bin` + FCEUmm, Nestopia, Snes9x 2005, Snes9x 2010, Gambatte, gpSP, VBA Next, Genesis Plus GX, PicoDrive runners → `EmuStation.vpk` | **Builds** with VitaSDK 2026.08 (GCC 15.2). Every executable is a valid SELF; SFO has `EMUS00001` and `ATTRIBUTE2=12`; LiveArea images are indexed PNGs of the right sizes |
 | Frontend boots on Vita (emulated) | **Verified in Vita3K 0.2.1**: home screen renders at 59–61 FPS, fonts, cover art and ROM scanning work, missing cores are hidden |
 | Menu → game → menu on Vita (emulated) | **Verified in Vita3K** with `tools/make_test_rom.py` on Gambatte. Covers: LoadExec hand-off with arguments, 60 FPS emulation, input, quick menu, save state, battery save, auto state on exit, return to the same game, Resume restoring the auto state |
 | In-game audio on Vita | **Untested** (not checked in Vita3K) |
@@ -149,6 +149,19 @@ These are starting points and haven't been tested on hardware yet. Check with
 - **Cores built with `platform=vita` leave out libretro-common** (file streams, VFS, PNG, inflate),
   because RetroArch normally supplies it. `cores/cores.cmake` fetches libretro-common and builds
   the needed subset as `retro_common`.
+- **Emulation thread** (`src/runner/emu_thread.c`): the core runs on CPU core 1 while the main
+  thread (core 0) uploads the newest frame, draws Astro and presents. One frame is due per vsync;
+  a slow core runs due frames back to back instead of waiting an extra vsync. Frames go through
+  two CPU buffers (`video.c`), and no SDL call happens on the emulation thread. Everything else
+  that touches the core (menu, states, reset, options, battery saves, exit, video size changes)
+  calls `emu_thread_pause()` first. Desktop captures (`EMUSTATION_SHOT`) run the core inline.
+- **Speed defaults** (`k_speed_defaults` in `core.c`): Snes9x 2010 threaded PPU on and Super FX
+  cycle accuracy off; PicoDrive "good" renderer and 32 kHz sound. Only options you change are saved.
+- **Core build flags**: every core is compiled through `tools/vita-cc/arm-vita-eabi-gcc|g++`
+  (first on PATH during core builds), which appends `EMUSTATION_CORE_FLAGS` (`-O3`, Cortex-A9,
+  NEON, hard float) after the core's own flags. Core sources live in
+  `~/.cache/emustation-cores/<hash>` when the build folder's path has a space, because PicoDrive's
+  Makefile can't handle one.
 - **Cores' internal names clash** with each other and with the frontend (Genesis Plus GX has its
   own `audio_init` and `state_save`). `tools/isolate_core.sh` merges each core into one object
   and hides everything except `retro_*`, so this kind of clash can't happen.

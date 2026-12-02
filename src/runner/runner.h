@@ -1,6 +1,6 @@
-/* runner.h - the in-game half of Crescent: a minimal, fast libretro host.
+/* runner.h - the in-game half of EmuStation: a minimal, fast libretro host.
  *
- * One runner executable is built per core (Vita: app0:cores/<core>.self, core linked statically).
+ * One runner executable is built per core (Vita: app0:<core>_libretro.self, core linked statically).
  * On desktop a single runner dlopen()s cores/<core>_libretro.dylib for testing. */
 #pragma once
 #include <stdbool.h>
@@ -8,7 +8,7 @@
 #include "libretro.h"
 #include "../common/systems.h"
 #include <SDL.h>
-#include "felt/felt.h"
+#include "astro/astro.h"
 #include "../platform/platform.h"
 #include "../shared/menu.h"
 
@@ -46,7 +46,7 @@ typedef struct CoreVar {
 } CoreVar;
 
 typedef struct Runner {
-    InputState in;        /* this frame's buttons, sticks and touch, from Felt (see runner_main.c) */
+    InputState in;        /* this frame's buttons, sticks and touch, from Astro (see runner_main.c) */
     float dt;
 
     CoreApi core;
@@ -55,17 +55,37 @@ typedef struct Runner {
     const SystemInfo *sys;
     char core_id[48];
     char rom[512];
+    char title[160];                 /* the game's name from the library (--title), or the file name */
+    /* the quick menu header, fitted to the panel once: measuring text is slow on the Vita, and
+     * re-fitting a long title every frame cost 25 ms a frame */
+    char menu_head[192];
+    float menu_head_w;
+    bool menu_head_opts;
     void *rom_data;
+    size_t rom_size;
     bool game_loaded;
 
     /* video */
     enum retro_pixel_format fmt;
-    SDL_Texture *tex, *sharp_rt;
-    int tex_w, tex_h, fb_w, fb_h, sharp_w, sharp_h;
+    SDL_Texture *tex, *sharp_tex;   /* sharp_tex: the frame upscaled k times on the CPU (sharp bilinear) */
+    int tex_w, tex_h, fb_w, fb_h, sharp_w, sharp_h, sharp_k;
     unsigned rotation;
-    bool frame_ready;
-    uint8_t *frame_copy;  /* last core frame, packed, in the texture's format: for thumbnails */
-    size_t frame_copy_cap;
+    int64_t slot_time;               /* when the previewed slot was saved, read once per slot (not per frame) */
+    /* Frames from the core land in two CPU buffers (video.c): the core writes the back one (on the
+     * emulation thread), video_publish() swaps it to the front, and the main thread uploads the
+     * front one to the GPU once per new frame. fb_w/fb_h describe the front buffer. */
+    uint8_t *fbuf[2];
+    size_t fbuf_cap;
+    int fbuf_w[2], fbuf_h[2];
+    int front;
+    bool back_ready;                 /* the core drew into the back buffer during this core.run() */
+    uint32_t frame_seq, uploaded_seq;
+    int uploaded_mode;               /* what the last upload filled: 1 tex, 2 sharp_tex (k = sharp_k) */
+    SDL_mutex *video_lock;
+    bool av_changed;                 /* the core changed its video size: video_init() on the main thread */
+    InputState in_core;              /* the input snapshot the core reads (taken when its frame starts) */
+    uint32_t suppress_core;
+    uint64_t core_us;                /* time spent inside core.run(), for the tick log */
 
     /* timing */
     double fps, display_hz, acc;
@@ -83,11 +103,13 @@ typedef struct Runner {
 
     /* menu */
     bool menu_open, menu_core_opts;
+    retro_audio_buffer_status_callback_t audio_status_cb;   /* set by frame-skipping cores */
+    unsigned frames_skipped;          /* frames the core didn't draw (duplicate), for the tick log */
     Menu menu;
     int slot;
-    FeImage *slot_thumb;
+    AsImage *slot_thumb;
     int slot_thumb_slot;
-    FeImage *logo;        /* the system's logo, for the quick menu header */
+    AsImage *logo;        /* the system's logo, for the quick menu header */
     uint32_t suppress;    /* buttons held when the menu closed: ignored until released */
 
     /* sram */
@@ -122,6 +144,23 @@ size_t audio_sample_batch(const int16_t *data, size_t frames);
 void audio_set_muted(bool muted);
 void audio_set_volume(int percent);
 void audio_shutdown(void);
+/* Sound buffer level for frame-skipping cores; returns false while muted or fast-forwarding. */
+bool audio_buffer_status(unsigned *occupancy, bool *underrun_likely);
+
+/* vfs.c: answers RETRO_ENVIRONMENT_GET_VFS_INTERFACE (version 2) with unbuffered POSIX files. */
+bool vfs_provide(struct retro_vfs_interface_info *info);
+
+/* emu_thread.c: the core on its own CPU core (see the file header). */
+void emu_thread_start(Runner *r);
+void emu_thread_stop(Runner *r);
+void emu_thread_frames(Runner *r, int n);   /* main thread: n frames are due */
+void emu_thread_pause(Runner *r);           /* main thread: returns once the core is idle */
+void emu_thread_resume(Runner *r);
+bool emu_threaded(void);
+/* video.c */
+void video_publish(Runner *r);
+/* Frames pushed and callback underruns since the last call, and the current ring fill. */
+void audio_stats(unsigned *pushed, unsigned *underruns, unsigned *fill);
 
 /* input.c */
 void input_poll_cb(void);

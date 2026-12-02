@@ -5,16 +5,16 @@
  *   media/gba/Foo (USA).png, .jpg, media/gba/Named_Boxarts/Foo (USA).png, media/gba/<title>.png
  *
  * A game without art gets its system's cover: the system's colours with its monochrome logo,
- * generated once per system as an image so Felt's covers and tiles animate it like real art. */
+ * generated once per system as an image so Astro's covers and tiles animate it like real art. */
 #pragma once
-#include "felt/felt.h"
+#include "astro/astro.h"
 #include "../common/library.h"
 
 void covers_init(void);
 void covers_shutdown(void);
 void covers_update(void);                  /* once per frame, main thread */
 
-FeArt cover_art(const Game *g);            /* box art, or the system cover while it loads */
-const FeImage *system_logo(int system);    /* white logo on transparent, NULL if missing */
-const FeImage *system_cover(int system);   /* generated cover, never NULL after init */
-FeColor system_color(int system);
+AsArt cover_art(const Game *g);            /* box art, or the system cover while it loads */
+const AsImage *system_logo(int system);    /* white logo on transparent, NULL if missing */
+const AsImage *system_cover(int system);   /* generated cover, never NULL after init */
+AsColor system_color(int system);

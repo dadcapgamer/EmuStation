@@ -10,8 +10,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
-#ifdef CRESCENT_STATIC_CORE
+#ifdef EMUSTATION_STATIC_CORE
 /* Vita: the core is linked into this executable. */
 static void bind_static(CoreApi *c) {
     c->init = retro_init; c->deinit = retro_deinit; c->api_version = retro_api_version;
@@ -31,7 +32,7 @@ static void bind_static(CoreApi *c) {
 static char g_sys_dir[PATH_MAX_LEN], g_save_dir[PATH_MAX_LEN];
 
 static void core_log(enum retro_log_level level, const char *fmt, ...) {
-    if (level < RETRO_LOG_WARN && !getenv("CRESCENT_CORE_DEBUG")) return;
+    if (level < RETRO_LOG_WARN && !getenv("EMUSTATION_CORE_DEBUG")) return;
     char buf[512];
     va_list ap;
     va_start(ap, fmt);
@@ -72,6 +73,23 @@ static void core_opts_path(Runner *r, char *dst, int cap) {
     paths_data(dst, cap, rel);
 }
 
+/* EmuStation's defaults where a core's own default is slower than it needs to be on the Vita. They
+ * apply until you pick something else in Emulator options (only changed values are saved). */
+static const struct { const char *key, *value; } k_speed_defaults[] = {
+    { "snes9x_2010_threaded_ppu", "enabled" },              /* draws the picture on another CPU core */
+    { "snes9x_2010_superfx_cycle_accuracy", "disabled" },   /* much cheaper Super FX, rare glitches */
+    { "picodrive_renderer", "good" },                       /* line renderer: faster, near-identical */
+    { "picodrive_sound_rate", "32000" },                    /* FM synthesis at 32 kHz instead of 44.1 */
+};
+
+static int default_index(const CoreVar *v) {
+    for (size_t i = 0; i < ARRAY_LEN(k_speed_defaults); i++)
+        if (!strcmp(k_speed_defaults[i].key, v->key))
+            for (int k = 0; k < v->nvalues; k++)
+                if (!strcmp(v->values[k], k_speed_defaults[i].value)) return k;
+    return 0;   /* the core's own default comes first in its list */
+}
+
 void core_vars_load(Runner *r) {
     Ini ini;
     ini_init(&ini);
@@ -80,7 +98,7 @@ void core_vars_load(Runner *r) {
     ini_load(&ini, p);
     for (int i = 0; i < r->nvars; i++) {
         const char *v = ini_get(&ini, r->vars[i].key, NULL);
-        r->vars[i].cur = 0;
+        r->vars[i].cur = default_index(&r->vars[i]);
         for (int k = 0; v && k < r->vars[i].nvalues; k++)
             if (!strcmp(r->vars[i].values[k], v)) r->vars[i].cur = k;
     }
@@ -92,7 +110,8 @@ void core_vars_save(Runner *r) {
     Ini ini;
     ini_init(&ini);
     for (int i = 0; i < r->nvars; i++)
-        if (r->vars[i].nvalues) ini_set(&ini, r->vars[i].key, r->vars[i].values[r->vars[i].cur]);
+        if (r->vars[i].nvalues && r->vars[i].cur != default_index(&r->vars[i]))   /* only what you changed */
+            ini_set(&ini, r->vars[i].key, r->vars[i].values[r->vars[i].cur]);
     char p[PATH_MAX_LEN];
     core_opts_path(r, p, sizeof(p));
     ini_save(&ini, p);
@@ -103,6 +122,8 @@ void core_vars_save(Runner *r) {
 static bool environment(unsigned cmd, void *data) {
     Runner *r = &g_run;
     switch (cmd) {
+    case RETRO_ENVIRONMENT_GET_VFS_INTERFACE:   /* fast file access for cores that read files themselves */
+        return vfs_provide((struct retro_vfs_interface_info *)data);
     case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
         ((struct retro_log_callback *)data)->log = core_log;
         return true;
@@ -124,9 +145,26 @@ static bool environment(unsigned cmd, void *data) {
     case RETRO_ENVIRONMENT_SET_VARIABLES:
         vars_set(r, data);
         return true;
+    case RETRO_ENVIRONMENT_SET_AUDIO_BUFFER_STATUS_CALLBACK: {
+        const struct retro_audio_buffer_status_callback *cb = data;
+        r->audio_status_cb = cb ? cb->callback : NULL;
+        if (cb) LOG("core: frame skipping by audio buffer available");
+        return true;
+    }
+    case RETRO_ENVIRONMENT_SET_MINIMUM_AUDIO_LATENCY:
+        return true;   /* the ring holds ~170 ms; cores ask for ~100 ms */
     case RETRO_ENVIRONMENT_GET_VARIABLE: {
         struct retro_variable *v = data;
         v->value = NULL;
+        /* EmuStation's Frame skip setting drives every core's own "<core>_frameskip" option */
+        size_t kl = strlen(v->key);
+        if (kl > 10 && !strcmp(v->key + kl - 10, "_frameskip")) {
+            const char *want = settings_get("emu.frameskip", r->sys->id) == 0 ? "auto" : "disabled";
+            for (int i = 0; i < r->nvars; i++)
+                if (!strcmp(r->vars[i].key, v->key))
+                    for (int k = 0; k < r->vars[i].nvalues; k++)
+                        if (!strcmp(r->vars[i].values[k], want)) { v->value = r->vars[i].values[k]; return true; }
+        }
         for (int i = 0; i < r->nvars; i++)
             if (!strcmp(r->vars[i].key, v->key) && r->vars[i].nvalues) {
                 v->value = r->vars[i].values[r->vars[i].cur];
@@ -153,7 +191,7 @@ static bool environment(unsigned cmd, void *data) {
         r->av = *(const struct retro_system_av_info *)data;
         r->fps = r->av.timing.fps;
         audio_set_rate(r->av.timing.sample_rate, r->fps, r->display_hz);
-        video_init(r);
+        r->av_changed = true;   /* may run on the emulation thread: the main thread reallocates */
         return true;
     case RETRO_ENVIRONMENT_SET_ROTATION:
         r->rotation = *(const unsigned *)data & 3;
@@ -171,7 +209,7 @@ static bool environment(unsigned cmd, void *data) {
         *(bool *)data = r->ff || r->ff_hold;
         return true;
     case RETRO_ENVIRONMENT_SET_MESSAGE:
-        fe_toast_show(FE_TOAST_INFO, ((const struct retro_message *)data)->msg);
+        as_toast_show(AS_TOAST_INFO, ((const struct retro_message *)data)->msg);
         return true;
     case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS:
     case RETRO_ENVIRONMENT_SET_CONTROLLER_INFO:
@@ -193,7 +231,7 @@ bool core_load(Runner *r, const char *core_id) {
     snprintf(g_save_dir, sizeof(g_save_dir), "%s/saves/%s", paths_root(), r->sys ? r->sys->id : "misc");
     mkdir_p(g_save_dir);
     CoreApi *c = &r->core;
-#ifdef CRESCENT_STATIC_CORE
+#ifdef EMUSTATION_STATIC_CORE
     bind_static(c);
 #else
     char path[PATH_MAX_LEN];
@@ -234,12 +272,19 @@ bool core_load(Runner *r, const char *core_id) {
 
 bool core_load_game(Runner *r, const char *path) {
     struct retro_game_info gi = { path, NULL, 0, NULL };
+    if (r->info.need_fullpath) {   /* the core reads the file itself: still refuse an empty one */
+        struct stat st;
+        if (stat(path, &st) == 0 && st.st_size == 0) { LOG("empty file %s", path); return false; }
+    }
     if (!r->info.need_fullpath) {
         size_t size = 0;
         r->rom_data = file_read_all(path, &size);
         if (!r->rom_data) { LOG("cannot read %s", path); return false; }
+        if (size == 0) { LOG("empty file %s", path); return false; }   /* some cores hang on 0 bytes (Supafaust) */
         gi.data = r->rom_data;
         gi.size = size;
+        r->rom_size = size;
+        LOG("runner: ROM read from memory card (%u KB)", (unsigned)(size / 1024));
     }
     if (!r->core.load_game(&gi)) { LOG("core rejected %s", path); return false; }
     r->game_loaded = true;
@@ -255,7 +300,7 @@ void core_unload(Runner *r) {
     r->core.deinit();
     free(r->rom_data);
     r->rom_data = NULL;
-#ifndef CRESCENT_STATIC_CORE
+#ifndef EMUSTATION_STATIC_CORE
     if (r->core.handle) dlclose(r->core.handle);
 #endif
 }

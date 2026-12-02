@@ -1,7 +1,7 @@
-/* paths.h - every on-disk location Crescent uses, derived from one data root.
+/* paths.h - every on-disk location EmuStation uses, derived from one data root.
  *
- *   Vita:    ux0:data/Crescent/
- *   Desktop: $CRESCENT_DATA or ./data/
+ *   Vita:    ux0:data/EmuStation/  (moved from ux0:data/Crescent on first launch)
+ *   Desktop: $EMUSTATION_DATA or ./data/
  *
  *   <root>/config.ini            global settings + per-system overrides
  *   <root>/library.ini           favorites, play time, last played

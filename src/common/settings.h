@@ -7,6 +7,7 @@
 #pragma once
 #include <stdbool.h>
 #include "ini.h"
+#include "systems.h"
 
 typedef enum { OPT_ENUM, OPT_BOOL, OPT_INT, OPT_THEME } OptType;
 
@@ -46,6 +47,10 @@ void settings_value_label(const OptionDef *d, int value, char *dst, int cap);
 bool settings_system_playable(const char *system_id);
 const char *settings_core_for(const char *system_id);
 void settings_set_core_for(const char *system_id, const char *core_id);
+/* How many of the system's emulators ship in this build. */
+int settings_installed_cores(const SystemInfo *s);
+/* Step the system's emulator to the next (dir 1) or previous (dir -1) installed one, and save. */
+void settings_cycle_core(const SystemInfo *s, int dir);
 
 /* Theme names are discovered at runtime and registered here. */
 void settings_set_theme_names(const char *const *names, int count);

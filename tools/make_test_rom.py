@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds a tiny Game Boy ROM for testing Crescent without any commercial or third-party game.
+"""Builds a tiny Game Boy ROM for testing EmuStation without any commercial or third-party game.
 
     python3 tools/make_test_rom.py out.gb
 
@@ -117,7 +117,7 @@ def build():
 
     # entry point
     rom[0x100:0x104] = bytes([0x00, 0xC3, 0x50, 0x01])   # nop ; jp $0150
-    title = b"CRESCENTTEST"
+    title = b"EMUSTATIONTEST"
     rom[0x134:0x134 + len(title)] = title
     rom[0x147] = 0x03   # MBC1 + RAM + BATTERY
     rom[0x148] = 0x00   # 32 KiB
@@ -140,7 +140,7 @@ def build():
 
 
 if __name__ == "__main__":
-    out = sys.argv[1] if len(sys.argv) > 1 else "crescent_test.gb"
+    out = sys.argv[1] if len(sys.argv) > 1 else "emustation_test.gb"
     with open(out, "wb") as f:
         f.write(build())
     print("wrote", out)

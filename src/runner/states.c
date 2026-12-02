@@ -8,7 +8,13 @@
 #include <string.h>
 #include <sys/stat.h>
 
+/* Our own private copy: Astro compiles its stb static, so it no longer exports stbi_write_png. */
+#define STB_IMAGE_WRITE_STATIC
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-function"
 #include "stb_image_write.h"
+#pragma GCC diagnostic pop
 
 void state_path(Runner *r, int slot, char *dst, int cap, bool thumb) {
     char suffix[16];

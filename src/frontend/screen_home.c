@@ -34,10 +34,10 @@ void home_enter(App *a) {
             if (settings_system_playable(system_get(i)->id)) a->systems[a->sys_count++] = i;
     int sel = 0;
     for (int i = 0; i < a->sys_count; i++) if (a->systems[i] == keep) sel = i;
-    fe_list_set(&a->sys, a->sys_count, sel);
+    as_list_set(&a->sys, a->sys_count, sel);
     a->sys.touch_selects = true;   /* a carousel: swiping moves the current tile and the dots */
     a->recent_count = library_recent(a->recent, MAX_RECENT);
-    fe_list_set(&a->shelf, MAX(0, a->recent_count - 1), a->shelf.index);
+    as_list_set(&a->shelf, MAX(0, a->recent_count - 1), a->shelf.index);
     if (a->recent_count < 2) a->lib_zone = 0;
 }
 
@@ -46,7 +46,7 @@ void home_switch_tab(App *a, int tab) {
     if (tab == TAB_FAVORITES) games_enter(a, SYS_FAVORITES);
     else if (tab == TAB_SETTINGS) settings_enter(a);
     else home_enter(a);
-    fe_spring_set(fe_id("app.fade"), 0.5f);
+    as_spring_set(as_id("app.fade"), 0.5f);
 }
 
 /* ---------------------------------------------------------------- library */
@@ -55,63 +55,63 @@ static void play_or_options(App *a, const Game *g, int btn) {
     else sheet_open_game(a, g);
 }
 
-static FeGesture shelf_item(int i, FeRect r, bool focused, void *user) {
+static AsGesture shelf_item(int i, AsRect r, bool focused, void *user) {
     App *a = user;
     const Game *g = &a->recent[1 + i];
     char ago[40];
     format_ago_short(g->last_played, ago, sizeof(ago));
-    FeArt art = cover_art(g);
+    AsArt art = cover_art(g);
     art.meta = ago;
-    return fe_cover(fe_idx(fe_id("lib.cover"), i), r, 1.f, &art, focused);
+    return as_cover(as_idx(as_id("lib.cover"), i), r, 1.f, &art, focused);
 }
 
-static void library_body(App *a, FeRect body) {
+static void library_body(App *a, AsRect body) {
     if (!a->recent_count) {
-        fe_ambient(fe_hexa(0, 0));
+        as_ambient(as_hexa(0, 0));
         /* tapping the action presses confirm, so both inputs land here */
-        fe_empty(body, fe_icon_gamepad, "Nothing played yet", "Pick a system to start. Games you play show up here.",
-                 FE_CONFIRM, "Browse systems");
-        if (a->live && fe_pressed(FE_CONFIRM)) home_switch_tab(a, TAB_SYSTEMS);
-        FeHint h[] = { { FE_L, FE_R, "Switch tab" }, { FE_CONFIRM, 0, "Browse systems" } };
-        app_hints(a, h, 2);
+        as_empty(body, as_icon_gamepad, "Nothing played yet", "Pick a system to start. Games you play show up here.",
+                 AS_CONFIRM, "Browse systems");
+        if (a->live && as_pressed(AS_CONFIRM)) home_switch_tab(a, TAB_SYSTEMS);
+        AsHint h[] = { { AS_L, AS_R, "Switch tab" }, { AS_CONFIRM, 0, "Browse systems" }, { AS_START, 0, "Settings" } };
+        app_hints(a, h, 3);
         return;
     }
     int shelf_n = a->recent_count - 1;   /* recent[0] is the hero */
     if (a->live) {
         if (a->lib_zone == 0) {
-            if (fe_nav(FE_LEFT)) a->lib_btn = 0;
-            if (fe_nav(FE_RIGHT)) a->lib_btn = 1;
-            if (fe_nav(FE_DOWN) && shelf_n > 0) a->lib_zone = 1;
-            if (fe_pressed(FE_CONFIRM)) play_or_options(a, &a->recent[0], a->lib_btn);
-            if (fe_pressed(FE_TRIANGLE)) sheet_open_game(a, &a->recent[0]);
+            if (as_nav(AS_LEFT)) a->lib_btn = 0;
+            if (as_nav(AS_RIGHT)) a->lib_btn = 1;
+            if (as_nav(AS_DOWN) && shelf_n > 0) a->lib_zone = 1;
+            if (as_pressed(AS_CONFIRM)) play_or_options(a, &a->recent[0], a->lib_btn);
+            if (as_pressed(AS_TRIANGLE)) sheet_open_game(a, &a->recent[0]);
         } else {
-            fe_list_nav(&a->shelf, true, SHELF_VISIBLE);
-            if (fe_nav(FE_UP)) a->lib_zone = 0;
+            as_list_nav(&a->shelf, true, SHELF_VISIBLE);
+            if (as_nav(AS_UP)) a->lib_zone = 0;
             const Game *g = &a->recent[1 + a->shelf.index];
-            if (fe_pressed(FE_CONFIRM)) app_launch(a, g, true);
-            if (fe_pressed(FE_TRIANGLE)) sheet_open_game(a, g);
+            if (as_pressed(AS_CONFIRM)) app_launch(a, g, true);
+            if (as_pressed(AS_TRIANGLE)) sheet_open_game(a, g);
         }
     }
     const Game *g = &a->recent[0];
     const SystemInfo *s = system_get(g->system);
-    FeArt art = cover_art(g);
+    AsArt art = cover_art(g);
     const Game *focus_g = a->lib_zone == 1 && shelf_n > 0 ? &a->recent[1 + a->shelf.index] : g;
-    FeArt focus_art = cover_art(focus_g);
-    fe_ambient(fe_art_color(&focus_art));
+    AsArt focus_art = cover_art(focus_g);
+    as_ambient(as_art_color(&focus_art));
 
-    FeRect hero = fe_cut_top(&body, FE_U(22));
-    FeRect ar = fe_cut_left(&hero, FE_U(22));
-    fe_elevation(fe_art_rect(ar, &art), FE_R_LG, FE_ELEV_3);
-    fe_art(ar, FE_R_LG, &art);
-    fe_cut_left(&hero, FE_U(4));
+    AsRect hero = as_cut_top(&body, AS_U(22));
+    AsRect ar = as_cut_left(&hero, AS_U(22));
+    as_elevation(as_art_rect(ar, &art), AS_R_LG, AS_ELEV_3);
+    as_art(ar, AS_R_LG, &art);
+    as_cut_left(&hero, AS_U(4));
     float y = hero.y;
-    fe_txt_fit(FE_T_DISPLAY, g->title, hero.x, y, hero.w, TH->text, FE_AL_LEFT);
-    y += fe_txt_h(FE_T_DISPLAY);
+    as_txt_fit(AS_T_DISPLAY, g->title, hero.x, y, hero.w, TH->text, AS_AL_LEFT);
+    y += as_txt_h(AS_T_DISPLAY);
     char pt[48], meta[128];
     format_playtime(g->playtime, pt, sizeof(pt));
     snprintf(meta, sizeof(meta), "%s  \xC2\xB7  %s played", s->name, pt);
-    fe_txt_fit(FE_T_CALLOUT, meta, hero.x, y, hero.w, TH->text2, FE_AL_LEFT);
-    y += fe_txt_h(FE_T_CALLOUT) + FE_U(1);
+    as_txt_fit(AS_T_CALLOUT, meta, hero.x, y, hero.w, TH->text2, AS_AL_LEFT);
+    y += as_txt_h(AS_T_CALLOUT) + AS_U(1);
     bool resume = app_resumes(g);
     char line[96], ago[48];
     format_ago(resume ? app_auto_state_time(g) : g->last_played, ago, sizeof(ago));
@@ -119,39 +119,39 @@ static void library_body(App *a, FeRect body) {
     if (resume) snprintf(line, sizeof(line), "Resume point saved %s", ago);
     else if (g->last_played) snprintf(line, sizeof(line), "Last played %s", ago);
     else snprintf(line, sizeof(line), "Not played yet");
-    fe_icon_clock(hero.x + FE_U(1), y + fe_txt_h(FE_T_META) * 0.5f, FE_U(2), TH->text3);
-    fe_txt_fit(FE_T_META, line, hero.x + FE_U(3), y, hero.w - FE_U(3), TH->text3, FE_AL_LEFT);
+    as_icon_clock(hero.x + AS_U(1), y + as_txt_h(AS_T_META) * 0.5f, AS_U(2), TH->text3);
+    as_txt_fit(AS_T_META, line, hero.x + AS_U(3), y, hero.w - AS_U(3), TH->text3, AS_AL_LEFT);
 
-    FeButtonSpec play = { resume ? "Resume" : "Play", NULL, FE_CONFIRM, FE_BTN_PRIMARY };
-    FeButtonSpec opt = { "Options", NULL, FE_TRIANGLE, FE_BTN_SECONDARY };
-    FeRect br = fe_rect(hero.x, fe_bottom(hero) - FE_H_BUTTON, fe_button_w(&play), FE_H_BUTTON);
-    if (fe_button(fe_id("lib.play"), br, &play, a->lib_zone == 0 && a->lib_btn == 0) == FE_G_TAP) {
+    AsButtonSpec play = { resume ? "Resume" : "Play", NULL, AS_CONFIRM, AS_BTN_PRIMARY };
+    AsButtonSpec opt = { "Options", NULL, AS_TRIANGLE, AS_BTN_SECONDARY };
+    AsRect br = as_rect(hero.x, as_bottom(hero) - AS_H_BUTTON, as_button_w(&play), AS_H_BUTTON);
+    if (as_button(as_id("lib.play"), br, &play, a->lib_zone == 0 && a->lib_btn == 0) == AS_G_TAP) {
         a->lib_zone = 0; a->lib_btn = 0; play_or_options(a, g, 0);
     }
-    br.x += br.w + FE_U(2); br.w = fe_button_w(&opt);
-    if (fe_button(fe_id("lib.opt"), br, &opt, a->lib_zone == 0 && a->lib_btn == 1) == FE_G_TAP) {
+    br.x += br.w + AS_U(2); br.w = as_button_w(&opt);
+    if (as_button(as_id("lib.opt"), br, &opt, a->lib_zone == 0 && a->lib_btn == 1) == AS_G_TAP) {
         a->lib_zone = 0; a->lib_btn = 1; play_or_options(a, g, 1);
     }
 
     if (shelf_n > 0) {
-        fe_cut_top(&body, FE_U(3));
+        as_cut_top(&body, AS_U(3));
         char count[32];
         snprintf(count, sizeof(count), "%d game%s", shelf_n, shelf_n == 1 ? "" : "s");
-        fe_section(fe_cut_top(&body, FE_U(4)), "Recently played", count);
-        fe_cut_top(&body, FE_U(1));
+        as_section(as_cut_top(&body, AS_U(4)), "Recently played", count);
+        as_cut_top(&body, AS_U(1));
         /* tap a cover to focus it, tap it again to play; long press = options */
-        FeHit hit = fe_shelf(fe_id("lib.shelf"), body, &a->shelf, FE_U(13), FE_U(3), a->lib_zone == 1, shelf_item, a);
-        if (hit.gesture == FE_G_TAP) {
+        AsHit hit = as_shelf(as_id("lib.shelf"), body, &a->shelf, AS_U(13), AS_U(3), a->lib_zone == 1, shelf_item, a);
+        if (hit.gesture == AS_G_TAP) {
             if (a->lib_zone == 1 && hit.index == a->shelf.index) app_launch(a, &a->recent[1 + hit.index], true);
-            else { a->lib_zone = 1; fe_list_focus(&a->shelf, hit.index, SHELF_VISIBLE); }
-        } else if (hit.gesture == FE_G_LONG_PRESS) {
-            a->lib_zone = 1; fe_list_focus(&a->shelf, hit.index, SHELF_VISIBLE);
+            else { a->lib_zone = 1; as_list_focus(&a->shelf, hit.index, SHELF_VISIBLE); }
+        } else if (hit.gesture == AS_G_LONG_PRESS) {
+            a->lib_zone = 1; as_list_focus(&a->shelf, hit.index, SHELF_VISIBLE);
             sheet_open_game(a, &a->recent[1 + hit.index]);
         }
     }
-    FeHint h[] = { { FE_L, FE_R, "Switch tab" }, { FE_CONFIRM, 0, a->lib_zone == 0 && resume ? "Resume" : "Play" },
-                   { FE_TRIANGLE, 0, "Options" } };
-    app_hints(a, h, 3);
+    AsHint h[] = { { AS_L, AS_R, "Switch tab" }, { AS_CONFIRM, 0, a->lib_zone == 0 && resume ? "Resume" : "Play" },
+                   { AS_TRIANGLE, 0, "Options" }, { AS_START, 0, "Settings" } };
+    app_hints(a, h, 4);
 }
 
 /* ---------------------------------------------------------------- systems */
@@ -169,7 +169,7 @@ static void open_system(App *a, int i) {
     app_goto(a, SCR_GAMES);
 }
 
-static FeGesture tile_item(int i, FeRect r, bool focused, void *user) {
+static AsGesture tile_item(int i, AsRect r, bool focused, void *user) {
     App *a = user;
     int sys = a->systems[i];
     const SystemInfo *s = system_get(sys);
@@ -177,36 +177,36 @@ static FeGesture tile_item(int i, FeRect r, bool focused, void *user) {
     char count[32];
     if (n) snprintf(count, sizeof(count), "%d game%s", n, n == 1 ? "" : "s");
     else snprintf(count, sizeof(count), "No games");
-    FeArt art = { system_logo(sys), short_name(s), NULL, system_color(sys), NULL };
-    return fe_tile(fe_idx(fe_id("sys.tile"), i), r, &art, count, focused);
+    AsArt art = { system_logo(sys), short_name(s), NULL, system_color(sys), NULL };
+    return as_tile(as_idx(as_id("sys.tile"), i), r, &art, count, focused);
 }
 
-static void systems_body(App *a, FeRect body) {
+static void systems_body(App *a, AsRect body) {
     if (!a->sys_count) return;
     if (a->live) {
-        fe_list_nav(&a->sys, true, SYS_VISIBLE);
-        if (fe_pressed(FE_CONFIRM)) { open_system(a, a->sys.index); return; }
-        if (fe_pressed(FE_TRIANGLE)) sheet_open_system(a, a->systems[a->sys.index]);
+        as_list_nav(&a->sys, true, SYS_VISIBLE);
+        if (as_pressed(AS_CONFIRM)) { open_system(a, a->sys.index); return; }
+        if (as_pressed(AS_TRIANGLE)) sheet_open_system(a, a->systems[a->sys.index]);
     }
     int sys = a->systems[a->sys.index];
     const SystemInfo *s = system_get(sys);
-    fe_ambient(system_color(sys));
+    as_ambient(system_color(sys));
 
-    FeHit hit = fe_shelf(fe_id("sys.row"), fe_rect(body.x, FE_U(14), body.w, FE_U(25)), &a->sys, FE_U(22), FE_U(3),
+    AsHit hit = as_shelf(as_id("sys.row"), as_rect(body.x, AS_U(14), body.w, AS_U(25)), &a->sys, AS_U(22), AS_U(3),
                          true, tile_item, a);
-    if (hit.gesture == FE_G_TAP) {
+    if (hit.gesture == AS_G_TAP) {
         if (hit.index == a->sys.index) { open_system(a, hit.index); return; }
-        fe_list_focus(&a->sys, hit.index, SYS_VISIBLE);
-    } else if (hit.gesture == FE_G_LONG_PRESS) {
-        fe_list_focus(&a->sys, hit.index, SYS_VISIBLE);
+        as_list_focus(&a->sys, hit.index, SYS_VISIBLE);
+    } else if (hit.gesture == AS_G_LONG_PRESS) {
+        as_list_focus(&a->sys, hit.index, SYS_VISIBLE);
         sheet_open_system(a, a->systems[hit.index]);
     }
     if (a->sys_count > 1) {
-        int dot = fe_page_dots(FE_SCREEN_W * 0.5f, FE_U(43), a->sys_count, a->sys.index);
-        if (dot >= 0) fe_list_focus(&a->sys, dot, SYS_VISIBLE);
+        int dot = as_page_dots(AS_SCREEN_W * 0.5f, AS_U(43), a->sys_count, a->sys.index);
+        if (dot >= 0) as_list_focus(&a->sys, dot, SYS_VISIBLE);
     }
     /* the focused system, named in full, and what to do with it */
-    fe_txt_fit(FE_T_HEADING, s->name, FE_SCREEN_W * 0.5f, FE_U(46), body.w, TH->text, FE_AL_CENTER);
+    as_txt_fit(AS_T_HEADING, s->name, AS_SCREEN_W * 0.5f, AS_U(46), body.w, TH->text, AS_AL_CENTER);
     char line[200];
     const char *core = system_core(s, settings_core_for(s->id))->name;
     const Game *last = NULL;
@@ -214,23 +214,29 @@ static void systems_body(App *a, FeRect body) {
     if (last) snprintf(line, sizeof(line), "Last played %s  \xC2\xB7  %s", last->title, core);
     else if (library_count(sys)) snprintf(line, sizeof(line), "%s  \xC2\xB7  emulated by %s", s->maker, core);
     else snprintf(line, sizeof(line), "No games yet. Copy them to roms/%s", s->id);
-    fe_txt_fit(FE_T_CALLOUT, line, FE_SCREEN_W * 0.5f, FE_U(50), body.w, TH->text2, FE_AL_CENTER);
-    FeHint h[] = { { FE_L, FE_R, "Switch tab" }, { FE_CONFIRM, 0, "Open" }, { FE_TRIANGLE, 0, "System settings" } };
-    app_hints(a, h, 3);
+    as_txt_fit(AS_T_CALLOUT, line, AS_SCREEN_W * 0.5f, AS_U(50), body.w, TH->text2, AS_AL_CENTER);
+    AsHint h[] = { { AS_L, AS_R, "Switch tab" }, { AS_CONFIRM, 0, "Open" }, { AS_TRIANGLE, 0, "System settings" },
+                   { AS_START, 0, "Settings" } };
+    app_hints(a, h, 4);
 }
 
 /* ---------------------------------------------------------------- shell */
 void home_frame(App *a) {
     if (a->live) {
         int tab = a->tab;
-        if (fe_tabs_nav(&tab, TAB_COUNT, true)) home_switch_tab(a, tab);
+        if (as_tabs_nav(&tab, TAB_COUNT, true)) home_switch_tab(a, tab);
+        /* Start opens Settings and closes it again, as in Mixtape and Cutscene */
+        else if (as_pressed(AS_START)) {
+            if (a->tab != TAB_SETTINGS) { a->tab_before_settings = a->tab; home_switch_tab(a, TAB_SETTINGS); }
+            else home_switch_tab(a, a->tab_before_settings);
+        }
     }
-    fe_backdrop();
-    FeRect bar = fe_frame_top();
-    int t = fe_tabs(fe_id("home.tabs"), bar, k_tabs, TAB_COUNT, a->tab);
+    as_backdrop();
+    AsRect bar = as_frame_top();
+    int t = as_tabs(as_id("home.tabs"), bar, k_tabs, TAB_COUNT, a->tab);
     if (t >= 0 && t != a->tab && a->live) home_switch_tab(a, t);
-    fe_status(fe_right(bar), fe_cy(bar));
-    FeRect body = fe_frame_body();
+    as_status(as_right(bar), as_cy(bar));
+    AsRect body = as_frame_body();
     switch (a->tab) {
     case TAB_LIBRARY: library_body(a, body); break;
     case TAB_SYSTEMS: systems_body(a, body); break;

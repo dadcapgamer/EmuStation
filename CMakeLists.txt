@@ -1,59 +1,64 @@
-# Crescent - a libretro frontend for the PlayStation Vita.
+# EmuStation - a libretro frontend for the PlayStation Vita.
 #
 #   Vita:     cmake -S . -B build-vita -DCMAKE_BUILD_TYPE=Release   (needs $VITASDK)
-#   Desktop:  cmake -S . -B build -DCRESCENT_DESKTOP=ON && cmake --build build
+#   Desktop:  cmake -S . -B build -DEMUSTATION_DESKTOP=ON && cmake --build build
 #
 # The desktop build exists for fast UI iteration and for testing the runner against desktop
 # libretro cores (.dylib/.so). It is not a shipping target.
 cmake_minimum_required(VERSION 3.16)
 
-option(CRESCENT_DESKTOP "Build the desktop (SDL2) version instead of the Vita VPK" OFF)
+option(EMUSTATION_DESKTOP "Build the desktop (SDL2) version instead of the Vita VPK" OFF)
 
-if(NOT CRESCENT_DESKTOP AND NOT DEFINED CMAKE_TOOLCHAIN_FILE)
+if(NOT EMUSTATION_DESKTOP AND NOT DEFINED CMAKE_TOOLCHAIN_FILE)
   if(DEFINED ENV{VITASDK})
     set(CMAKE_TOOLCHAIN_FILE "$ENV{VITASDK}/share/vita.toolchain.cmake" CACHE PATH "toolchain file")
   else()
-    message(FATAL_ERROR "Set VITASDK, or configure with -DCRESCENT_DESKTOP=ON for the desktop build.")
+    message(FATAL_ERROR "Set VITASDK, or configure with -DEMUSTATION_DESKTOP=ON for the desktop build.")
   endif()
 endif()
 
-project(crescent C CXX)
+project(emustation C CXX)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_EXTENSIONS ON)
 
+# One version for the whole app: the About screen, the log and the Vita's param.sfo (##.##).
+set(APP_VERSION 0.9.0)
+set(VITA_VERSION  "00.90")
+add_compile_definitions(EMUSTATION_VERSION="${APP_VERSION}")
+
 set(COMMON_SRC
   src/common/util.c src/common/ini.c src/common/paths.c src/common/systems.c
   src/common/settings.c src/common/library.c src/common/launch.c)
-# Both processes draw with Felt (../felt), the shared design system for these Vita apps.
-set(SHARED_SRC src/shared/menu.c src/shared/prefs.c)
+# Both processes draw with Astro (../astro), the shared design system for these Vita apps.
+set(SHARED_SRC src/shared/menu.c src/shared/prefs.c src/shared/game_art.c src/shared/splash.c)
 set(FRONTEND_SRC
   src/frontend/main.c src/frontend/covers.c src/frontend/screen_home.c
   src/frontend/screen_games.c src/frontend/screen_settings.c ${SHARED_SRC})
 
-set(FELT_DESKTOP ${CRESCENT_DESKTOP} CACHE BOOL "" FORCE)
-set(FELT_GALLERY OFF CACHE BOOL "" FORCE)
-set(FELT_DIR ${CMAKE_SOURCE_DIR}/../felt CACHE PATH "Felt checkout")
+set(ASTRO_DESKTOP ${EMUSTATION_DESKTOP} CACHE BOOL "" FORCE)
+set(ASTRO_GALLERY OFF CACHE BOOL "" FORCE)
+set(ASTRO_DIR ${CMAKE_SOURCE_DIR}/../astro CACHE PATH "Astro checkout")
 set(RUNNER_SRC
   src/runner/runner_main.c src/runner/core.c src/runner/video.c src/runner/audio.c
-  src/runner/input.c src/runner/states.c src/runner/quickmenu.c src/runner/vita_compat.c ${SHARED_SRC})
+  src/runner/input.c src/runner/states.c src/runner/quickmenu.c src/runner/vita_compat.c src/runner/vfs.c src/runner/emu_thread.c ${SHARED_SRC})
 
 include_directories(third_party/libretro third_party/stb)
-add_subdirectory(${FELT_DIR} felt)
+add_subdirectory(${ASTRO_DIR} astro)
 
-if(CRESCENT_DESKTOP)
+if(EMUSTATION_DESKTOP)
   # ---------------------------------------------------------------- desktop
   find_package(PkgConfig REQUIRED)
   pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2 SDL2_ttf)
   add_compile_options(-Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -g)
 
-  add_library(crescent_base STATIC ${COMMON_SRC} src/platform/platform_sdl.c)
-  target_link_libraries(crescent_base PUBLIC PkgConfig::SDL2 m)
-  add_executable(crescent ${FRONTEND_SRC})
-  target_link_libraries(crescent crescent_base felt)
-  # build/assets mirrors the VPK: Felt's fonts and icons, Crescent's logos and palette
+  add_library(emustation_base STATIC ${COMMON_SRC} src/platform/platform_sdl.c)
+  target_link_libraries(emustation_base PUBLIC PkgConfig::SDL2 m)
+  add_executable(emustation ${FRONTEND_SRC})
+  target_link_libraries(emustation emustation_base astro)
+  # build/assets mirrors the VPK: Astro's fonts and icons, EmuStation's logos and palette
   file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/assets)
-  foreach(pair "${FELT_DIR}/assets/fonts;fonts" "${FELT_DIR}/assets/icons;icons"
+  foreach(pair "${ASTRO_DIR}/assets/fonts;fonts" "${ASTRO_DIR}/assets/icons;icons"
                "${CMAKE_SOURCE_DIR}/assets/logos;logos" "${CMAKE_SOURCE_DIR}/assets/theme.md;theme.md")
     list(GET pair 0 src)
     list(GET pair 1 dst)
@@ -62,9 +67,9 @@ if(CRESCENT_DESKTOP)
     endif()
   endforeach()
 
-  add_executable(crescent_runner ${RUNNER_SRC})
-  target_compile_definitions(crescent_runner PRIVATE CRESCENT_RUNNER=1)
-  target_link_libraries(crescent_runner crescent_base felt ${CMAKE_DL_LIBS})
+  add_executable(emustation_runner ${RUNNER_SRC})
+  target_compile_definitions(emustation_runner PRIVATE EMUSTATION_RUNNER=1)
+  target_link_libraries(emustation_runner emustation_base astro ${CMAKE_DL_LIBS})
 
   # Tiny libretro core used to test the runner without real games.
   add_library(testcore_libretro SHARED tools/testcore/testcore.c)
@@ -75,9 +80,8 @@ endif()
 # -------------------------------------------------------------------- Vita
 include("${VITASDK}/share/vita.cmake" REQUIRED)
 
-set(VITA_APP_NAME "Crescent")
-set(VITA_TITLEID  "CRSC00001")
-set(VITA_VERSION  "00.10")
+set(VITA_APP_NAME "EmuStation")
+set(VITA_TITLEID  "EMUS00001")
 # 365 MiB MAIN budget for cores (gpSP's translation cache, big ROMs). Read at install time.
 set(VITA_MKSFOEX_FLAGS "${VITA_MKSFOEX_FLAGS} -d ATTRIBUTE2=12")
 
@@ -95,48 +99,60 @@ set(VITA_STUBS
   SceRtc_stub SceHid_stub SceIme_stub SceIofilemgr_stub SceProcessmgr_stub SceKernelDmacMgr_stub
   m stdc++ -pthread)
 
-add_library(crescent_base STATIC ${COMMON_SRC} src/platform/platform_vita.c)
-target_include_directories(crescent_base PUBLIC $ENV{VITASDK}/arm-vita-eabi/include/SDL2)
-target_link_libraries(crescent_base PUBLIC ${VITA_STUBS})   # launch.c needs SceAppMgr wherever it lands
+add_library(emustation_base STATIC ${COMMON_SRC} src/platform/platform_vita.c)
+target_include_directories(emustation_base PUBLIC $ENV{VITASDK}/arm-vita-eabi/include/SDL2)
+target_link_libraries(emustation_base PUBLIC ${VITA_STUBS})   # launch.c needs SceAppMgr wherever it lands
 # ---- frontend: eboot.bin
-add_executable(crescent ${FRONTEND_SRC})
-target_link_libraries(crescent crescent_base felt ${VITA_STUBS})
-vita_create_self(eboot.bin crescent)
+add_executable(emustation ${FRONTEND_SRC})
+target_link_libraries(emustation emustation_base astro ${VITA_STUBS})
+vita_create_self(eboot.bin emustation UNSAFE)
 
 # ---- one runner per core: cores/<core>.self
 # Each core is built as a static libretro library by cores/cores.cmake (platform=vita) and linked
-# against the same runner sources. CRESCENT_CORES selects which ones to build.
+# against the same runner sources. EMUSTATION_CORES selects which ones to build.
 include(cores/cores.cmake)
 
 set(VPK_FILES)
-# Felt's fonts and icons, and Crescent's palette (assets/theme.md)
-set(FELT_FILES)
-felt_add_assets(FELT_FILES)
-list(APPEND FELT_FILES ${CMAKE_SOURCE_DIR}/assets/theme.md assets/theme.md)
-list(LENGTH FELT_FILES nfelt)
-while(nfelt GREATER 1)
-  list(GET FELT_FILES 0 src)
-  list(GET FELT_FILES 1 dst)
-  list(REMOVE_AT FELT_FILES 0 1)
+# Astro's fonts and icons, and EmuStation's palette (assets/theme.md)
+set(ASTRO_FILES)
+astro_add_assets(ASTRO_FILES)
+list(APPEND ASTRO_FILES ${CMAKE_SOURCE_DIR}/assets/theme.md assets/theme.md)
+list(LENGTH ASTRO_FILES nastro)
+while(nastro GREATER 1)
+  list(GET ASTRO_FILES 0 src)
+  list(GET ASTRO_FILES 1 dst)
+  list(REMOVE_AT ASTRO_FILES 0 1)
   list(APPEND VPK_FILES FILE ${src} ${dst})
-  list(LENGTH FELT_FILES nfelt)
+  list(LENGTH ASTRO_FILES nastro)
 endwhile()
 # Monochrome system logos (HVR88/Monochrome-Gaming-Logos), white on transparent.
-file(GLOB LOGO_PNGS RELATIVE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/assets/logos/*.png)
+file(GLOB LOGO_PNGS RELATIVE ${CMAKE_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/assets/logos/*.png ${CMAKE_SOURCE_DIR}/assets/logos/*.svg)
 foreach(logo ${LOGO_PNGS})
   list(APPEND VPK_FILES FILE ${CMAKE_SOURCE_DIR}/${logo} ${logo})
 endforeach()
-foreach(core ${CRESCENT_CORES})
+foreach(core ${EMUSTATION_CORES})
   add_executable(runner_${core} ${RUNNER_SRC} src/platform/platform_vita.c)
-  target_compile_definitions(runner_${core} PRIVATE CRESCENT_RUNNER=1 CRESCENT_STATIC_CORE=1
-                                                     CRESCENT_CORE_ID="${core}")
-  target_link_libraries(runner_${core} crescent_base felt core_${core} retro_common ${VITA_STUBS})
+  target_compile_definitions(runner_${core} PRIVATE EMUSTATION_RUNNER=1 EMUSTATION_STATIC_CORE=1
+                                                     EMUSTATION_CORE_ID="${core}")
+  target_link_libraries(runner_${core} emustation_base astro core_${core} retro_common ${VITA_STUBS})
   add_dependencies(runner_${core} build_${core})
-  vita_create_self(${core}.self runner_${core})
-  list(APPEND VPK_FILES FILE ${CMAKE_BINARY_DIR}/${core}.self cores/${core}.self)
+  vita_create_self(${core}.self runner_${core} UNSAFE)
+  list(APPEND VPK_FILES FILE ${CMAKE_BINARY_DIR}/${core}.self ${core}_libretro.self)  # app0: root, see launch.c
+  # each core's own licence text ships beside it, as licenses/<core>.txt (see cores.cmake)
+  if(DEFINED CORE_${core}_LICENSE)
+    set(lic ${CMAKE_BINARY_DIR}/licenses/${core}.txt)
+    add_custom_command(OUTPUT ${lic}
+      COMMAND ${CMAKE_COMMAND} -E copy ${EMUSTATION_CORE_SRC_ROOT}/${core}/${CORE_${core}_LICENSE} ${lic}
+      DEPENDS build_${core} VERBATIM)
+    list(APPEND VPK_FILES FILE ${lic} licenses/${core}.txt)
+  else()
+    message(FATAL_ERROR "Core '${core}' has no CORE_${core}_LICENSE in cores/cores.cmake.")
+  endif()
 endforeach()
+list(APPEND VPK_FILES FILE ${CMAKE_SOURCE_DIR}/LICENSE LICENSE.txt
+                      FILE ${CMAKE_SOURCE_DIR}/THIRD_PARTY_NOTICES.md THIRD_PARTY_NOTICES.md)
 
-# felt_create_vpk: like vita_create_vpk, but safe for the space in "VITA PROJECTS"
+# astro_create_vpk: like vita_create_vpk, but safe for the space in "VITA PROJECTS"
 set(VPK_PAIRS
   ${CMAKE_SOURCE_DIR}/sce_sys/icon0.png sce_sys/icon0.png
   ${CMAKE_SOURCE_DIR}/sce_sys/livearea/contents/bg.png sce_sys/livearea/contents/bg.png
@@ -144,7 +160,7 @@ set(VPK_PAIRS
   ${CMAKE_SOURCE_DIR}/sce_sys/livearea/contents/template.xml sce_sys/livearea/contents/template.xml)
 list(REMOVE_ITEM VPK_FILES FILE)
 list(APPEND VPK_PAIRS ${VPK_FILES})
-felt_create_vpk(Crescent.vpk ${VITA_TITLEID} ${VITA_APP_NAME} ${VITA_VERSION} eboot.bin ${VPK_PAIRS})
-foreach(core ${CRESCENT_CORES})
-  add_dependencies(Crescent.vpk-vpk ${core}.self-self)
+astro_create_vpk(EmuStation.vpk ${VITA_TITLEID} ${VITA_APP_NAME} ${VITA_VERSION} eboot.bin ${VPK_PAIRS})
+foreach(core ${EMUSTATION_CORES})
+  add_dependencies(EmuStation.vpk-vpk ${core}.self-self)
 endforeach()

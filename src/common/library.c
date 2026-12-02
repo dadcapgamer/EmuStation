@@ -1,4 +1,5 @@
 #include "library.h"
+#include "launch.h"
 #include "paths.h"
 #include "settings.h"
 #include "systems.h"
@@ -232,6 +233,26 @@ void library_set_favorite(Game *g, bool fav) {
     if (fav) ini_set(&g_meta, k, "1"); else ini_remove(&g_meta, k);
     g->favorite = fav;
     library_save();
+}
+
+/* ---- per-game emulator ("core.<system>/<file> = <core id>" in library.ini) ---- */
+const char *library_game_core(int system, const char *rom_path) {
+    char k[400];
+    meta_key(k, sizeof(k), "core", system, rom_path);
+    return ini_get(&g_meta, k, NULL);
+}
+
+void library_set_game_core(int system, const char *rom_path, const char *core_id) {
+    char k[400];
+    meta_key(k, sizeof(k), "core", system, rom_path);
+    if (core_id && *core_id) ini_set(&g_meta, k, core_id); else ini_remove(&g_meta, k);
+    library_save();
+}
+
+const char *library_core_for(int system, const char *rom_path) {
+    const char *c = library_game_core(system, rom_path);
+    if (c && launch_core_available(c)) return c;   /* this game's own choice, if it still ships */
+    return settings_core_for(system_get(system)->id);
 }
 
 void library_add_playtime(int system, const char *rom_path, uint32_t seconds) {

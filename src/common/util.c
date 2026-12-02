@@ -7,7 +7,15 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <fcntl.h>
+#include <unistd.h>
+#ifndef O_BINARY
+#define O_BINARY 0
+#endif
 #include <time.h>
+#ifndef __vita__
+#include <sys/time.h>
+#endif
 
 #ifdef __vita__
 #include <psp2/kernel/clib.h>
@@ -21,10 +29,30 @@ void log_msg(const char *fmt, ...) {
     va_start(ap, fmt);
     vsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
+    /* wall-clock time to the millisecond, so steps can be timed across the frontend -> runner hand-off */
+    char ts[16];
 #ifdef __vita__
-    sceClibPrintf("[crescent] %s\n", buf);
+    SceDateTime t;
+    sceRtcGetCurrentClockLocalTime(&t);
+    snprintf(ts, sizeof(ts), "%02d:%02d:%02d.%03d", t.hour, t.minute, t.second, (int)(t.microsecond / 1000));
+    sceClibPrintf("[emustation] %s %s\n", ts, buf);
+    /* also append to ux0:data/EmuStation/log.txt, so hardware problems can be read back. The file
+     * stays open (one write per line): opening and closing it for every line cost ~40 ms on the
+     * memory card, a visible hitch whenever the tick or menu timing lines were written. */
+    static int log_fd = -1;
+    if (log_fd < 0) log_fd = open("ux0:data/EmuStation/log.txt", O_WRONLY | O_CREAT | O_APPEND, 0666);
+    if (log_fd >= 0) {
+        char line[1100];
+        int n = snprintf(line, sizeof(line), "%s %s\n", ts, buf);
+        if (n > 0) write(log_fd, line, (size_t)MIN(n, (int)sizeof(line) - 1));
+    }
 #else
-    fprintf(stderr, "[crescent] %s\n", buf);
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    struct tm lt;
+    localtime_r(&tv.tv_sec, &lt);
+    snprintf(ts, sizeof(ts), "%02d:%02d:%02d.%03d", lt.tm_hour, lt.tm_min, lt.tm_sec, (int)(tv.tv_usec / 1000));
+    fprintf(stderr, "[emustation] %s %s\n", ts, buf);
 #endif
 }
 
@@ -132,17 +160,23 @@ bool mkdir_p(const char *path) {
     return mkdir_one(tmp);
 }
 
+/* Whole-file reads and writes use open/read/write in one call: newlib's stdio on the Vita buffers
+ * 1 KB at a time, which made a 512 KB ROM take 150 ms and save states 130-250 ms to load. */
 void *file_read_all(const char *path, size_t *out_size) {
-    FILE *f = fopen(path, "rb");
-    if (!f) return NULL;
-    fseek(f, 0, SEEK_END);
-    long n = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    if (n < 0) { fclose(f); return NULL; }
+    int fd = open(path, O_RDONLY | O_BINARY);
+    if (fd < 0) return NULL;
+    struct stat st;
+    off_t n = fstat(fd, &st) == 0 ? st.st_size : lseek(fd, 0, SEEK_END);
+    if (n < 0 || lseek(fd, 0, SEEK_SET) < 0) { close(fd); return NULL; }
     char *buf = malloc((size_t)n + 1);
-    if (!buf) { fclose(f); return NULL; }
-    size_t got = fread(buf, 1, (size_t)n, f);
-    fclose(f);
+    if (!buf) { close(fd); return NULL; }
+    size_t got = 0;
+    while (got < (size_t)n) {
+        ssize_t r = read(fd, buf + got, (size_t)n - got);
+        if (r <= 0) break;
+        got += (size_t)r;
+    }
+    close(fd);
     buf[got] = 0;
     if (out_size) *out_size = got;
     return buf;
@@ -152,10 +186,16 @@ bool file_write_all(const char *path, const void *data, size_t size) {
     /* Write to a temp file then rename so a crash never leaves a half-written save. */
     char tmp[PATH_MAX_LEN];
     snprintf(tmp, sizeof(tmp), "%s.tmp", path);
-    FILE *f = fopen(tmp, "wb");
-    if (!f) return false;
-    bool ok = fwrite(data, 1, size, f) == size;
-    ok = (fclose(f) == 0) && ok;
+    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_BINARY, 0666);
+    if (fd < 0) return false;
+    const char *p = data;
+    size_t done = 0;
+    while (done < size) {
+        ssize_t w = write(fd, p + done, size - done);
+        if (w <= 0) break;
+        done += (size_t)w;
+    }
+    bool ok = (close(fd) == 0) && done == size;
     if (!ok) { remove(tmp); return false; }
     remove(path); /* Vita's rename does not overwrite */
     return rename(tmp, path) == 0;

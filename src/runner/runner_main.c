@@ -6,6 +6,8 @@
 #include "../common/settings.h"
 #include "../common/util.h"
 #include "../shared/prefs.h"
+#include "../shared/game_art.h"
+#include "../shared/splash.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -20,25 +22,30 @@ const unsigned int sceUserMainThreadStackSize = 2 * 1024 * 1024;
 #endif
 
 Runner g_run;
-uint32_t g_frame_hash;
+extern uint32_t g_frame_hash;
 
 #ifndef __vita__
 #include <libgen.h>
 #endif
 
-#define REN (fe_gfx_renderer())
+#define REN (as_gfx_renderer())
 
-/* Felt owns the window and input; the runner reads this frame's state into r->in (the core
- * wants the physical buttons, without the stick-as-D-pad Felt adds for menus). */
+/* Astro owns the window and input; the runner reads this frame's state into r->in (the core
+ * wants the physical buttons, without the stick-as-D-pad Astro adds for menus). */
+static int16_t stick16(float v) { return (int16_t)lrintf(fmaxf(-1.f, fminf(1.f, v)) * 32767.f); }
+
 static void sync_input(Runner *r) {
-    const FeInput *in = fe_in();
+    const AsInput *in = as_in();
     InputState *s = &r->in;
     uint32_t prev = s->held;
     s->held = in->buttons;
     s->pressed = s->held & ~prev;
     s->released = prev & ~s->held;
-    s->lx = (int16_t)(in->lx * 32767); s->ly = (int16_t)(in->ly * 32767);
-    s->rx = (int16_t)(in->rx * 32767); s->ry = (int16_t)(in->ry * 32767);
+    /* Astro's sticks can slightly exceed -1 (the Vita reports full left/up as 0, and (0 - 128) / 127
+     * = -1.008), and -1.008 * 32767 doesn't fit in an int16: it wrapped to +32430, so left read as
+     * right and up as down. Clamp before converting. */
+    s->lx = stick16(in->lx); s->ly = stick16(in->ly);
+    s->rx = stick16(in->rx); s->ry = stick16(in->ry);
     s->front.down = in->front.down; s->front.x = (int)in->front.x; s->front.y = (int)in->front.y;
     s->rear.down = in->rear.down; s->rear.x = (int)in->rear.x; s->rear.y = (int)in->rear.y;
     s->front_tapped = in->front.tapped;
@@ -47,9 +54,9 @@ static void sync_input(Runner *r) {
 
 /* A small dark pill over the game (FPS, fast-forward): neutral, never themed, so it reads on any
  * game picture. */
-static FeRect pill(float x, float w) {
-    FeRect r = fe_rect(x, FE_U(2), w, FE_H_BADGE);
-    fe_fill(r, r.h * 0.5f, fe_hexa(0x000000, 0.6f));
+static AsRect pill(float x, float w) {
+    AsRect r = as_rect(x, AS_U(2), w, AS_H_BADGE);
+    as_fill(r, r.h * 0.5f, as_hexa(0x000000, 0.6f));
     return r;
 }
 
@@ -58,12 +65,12 @@ static void draw_overlays(Runner *r) {
     if (settings_get("display.show_fps", NULL)) {
         char buf[32];
         snprintf(buf, sizeof(buf), "%.0f FPS", r->fps_shown);
-        float w = fe_ceil8(fe_txt_w(FE_T_TINY, buf) + FE_U(2));
-        fe_txt_mid(FE_T_TINY, buf, pill(FE_SCREEN_W - FE_U(2) - w, w), fe_hex(0xFFFFFF), FE_AL_CENTER);
+        float w = as_ceil8(as_txt_w(AS_T_TINY, buf) + AS_U(2));
+        as_txt_mid(AS_T_TINY, buf, pill(AS_SCREEN_W - AS_U(2) - w, w), as_hex(0xFFFFFF), AS_AL_CENTER);
     }
     if (r->ff || r->ff_hold) {
-        FeRect p = pill(FE_U(2), FE_U(6));
-        fe_icon_next(fe_cx(p), fe_cy(p), 16, fe_hex(0xFFFFFF));
+        AsRect p = pill(AS_U(2), AS_U(6));
+        as_icon_next(as_cx(p), as_cy(p), 16, as_hex(0xFFFFFF));
     }
 }
 
@@ -71,50 +78,57 @@ static void draw_overlays(Runner *r) {
  * happened and the way out. `technical` is a footnote for people who care. */
 static void fatal_screen(Runner *r, const char *title, const char *detail, const char *technical) {
     (void)r;
-    const float w = FE_U(60), pad = FE_U(4), disc = FE_U(6);
-    while (fe_frame_begin()) {
-        if (fe_pressed(FE_CONFIRM) || fe_pressed(FE_BACK)) break;
-        const FeTheme *t = fe_theme();
-        fe_backdrop();
+    const float w = AS_U(60), pad = AS_U(4), disc = AS_U(6);
+    while (as_frame_begin()) {
+        if (as_pressed(AS_CONFIRM) || as_pressed(AS_BACK)) break;
+        const AsTheme *t = as_theme();
+        as_backdrop();
         float cw = w - 2 * pad;
-        float dh = fe_txt_wrap(FE_T_CALLOUT, detail, 0, 0, cw, fe_hexa(0, 0), FE_AL_LEFT, 0);
-        float th = technical ? FE_U(1) + fe_txt_h(FE_T_META) : 0;
-        float h = 2 * pad + disc + FE_U(2) + fe_txt_h(FE_T_TITLE) + FE_U(1) + dh + th + FE_U(4) + FE_H_BUTTON;
-        FeRect box = fe_center(fe_screen(), w, fe_ceil8(h));
+        float dh = as_txt_wrap(AS_T_CALLOUT, detail, 0, 0, cw, as_hexa(0, 0), AS_AL_LEFT, 0);
+        float th = technical ? AS_U(1) + as_txt_h(AS_T_META) : 0;
+        float h = 2 * pad + disc + AS_U(2) + as_txt_h(AS_T_TITLE) + AS_U(1) + dh + th + AS_U(4) + AS_H_BUTTON;
+        AsRect box = as_center(as_screen(), w, as_ceil8(h));
         box.x = roundf(box.x); box.y = roundf(box.y);
-        FeRect c = fe_sheet(box, 1.f, true);
+        AsRect c = as_sheet(box, 1.f, true);
         float y = c.y;
-        fe_circle(c.x + disc * 0.5f, y + disc * 0.5f, disc * 0.5f, fe_alpha(t->warning, 0.16f));
-        fe_icon_warning(c.x + disc * 0.5f, y + disc * 0.5f, FE_GLYPH, t->warning);
-        y += disc + FE_U(2);
-        fe_txt_fit(FE_T_TITLE, title, c.x, y, c.w, t->text, FE_AL_LEFT);
-        y += fe_txt_h(FE_T_TITLE) + FE_U(1);
-        y += fe_txt_wrap(FE_T_CALLOUT, detail, c.x, y, c.w, t->text2, FE_AL_LEFT, 0);
-        if (technical) fe_txt_fit(FE_T_META, technical, c.x, y + FE_U(1), c.w, t->text3, FE_AL_LEFT);
-        FeButtonSpec back = { "Back to Crescent", NULL, FE_CONFIRM, FE_BTN_PRIMARY };
-        FeRect br = fe_rect(c.x, fe_bottom(c) - FE_H_BUTTON, c.w, FE_H_BUTTON);
-        if (fe_button(fe_id("fatal.back"), br, &back, true) == FE_G_TAP) break;
-        FeHint hints[] = { { FE_CONFIRM, 0, "Back to Crescent" } };
-        fe_hints(fe_frame_hints(), hints, 1);
+        as_circle(c.x + disc * 0.5f, y + disc * 0.5f, disc * 0.5f, as_alpha(t->warning, 0.16f));
+        as_icon_warning(c.x + disc * 0.5f, y + disc * 0.5f, AS_GLYPH, t->warning);
+        y += disc + AS_U(2);
+        as_txt_fit(AS_T_TITLE, title, c.x, y, c.w, t->text, AS_AL_LEFT);
+        y += as_txt_h(AS_T_TITLE) + AS_U(1);
+        y += as_txt_wrap(AS_T_CALLOUT, detail, c.x, y, c.w, t->text2, AS_AL_LEFT, 0);
+        if (technical) as_txt_fit(AS_T_META, technical, c.x, y + AS_U(1), c.w, t->text3, AS_AL_LEFT);
+        AsButtonSpec back = { "Back to EmuStation", NULL, AS_CONFIRM, AS_BTN_PRIMARY };
+        AsRect br = as_rect(c.x, as_bottom(c) - AS_H_BUTTON, c.w, AS_H_BUTTON);
+        if (as_button(as_id("fatal.back"), br, &back, true) == AS_G_TAP) break;
+        AsHint hints[] = { { AS_CONFIRM, 0, "Back to EmuStation" } };
+        as_hints(as_frame_hints(), hints, 1);
         static int frames;
-        if (getenv("CRESCENT_SHOT") && ++frames == 60) {   /* desktop design review */
-            fe_gfx_end_frame();
-            fe_screenshot(getenv("CRESCENT_SHOT"));
+        if (getenv("EMUSTATION_SHOT") && ++frames == 60) {   /* desktop design review */
+            as_gfx_end_frame();
+            as_screenshot(getenv("EMUSTATION_SHOT"));
             exit(0);
         }
-        fe_frame_end();
+        as_frame_end();
     }
-    fe_app_shutdown();
+    as_app_shutdown();
     launch_frontend();
     exit(1);
 }
 
 void runner_exit(Runner *r) {
-    /* Order matters: states need the core alive, and the screen should acknowledge the press. */
+    /* Order matters: states need the core alive, and the screen should acknowledge the press
+     * straight away (the EmuStation card covers saving and the hand-off back home). */
     const char *sid = r->sys->id;
-    sram_save(r, true);
-    if (settings_get("emu.autosave", sid)) state_save(r, -1);
+    bool autosave = settings_get("emu.autosave", sid);
     uint64_t secs = (plat_ticks_us() - r->session_start_us) / 1000000;
+    LOG("exit: leaving the game");
+    emu_thread_stop(r);   /* the core finishes its frame; everything below runs on this thread */
+    splash_draw(autosave ? "Saving your game" : "Returning home");
+    sram_save(r, true);
+    if (autosave) state_save(r, -1);
+    LOG("exit: battery save and resume point written");
+    splash_draw("Returning home");
     library_init();
     library_add_playtime(system_index(sid), r->rom, (uint32_t)secs);
     library_shutdown();
@@ -124,7 +138,8 @@ void runner_exit(Runner *r) {
     core_unload(r);
     video_shutdown(r);
     qmenu_free(r);
-    fe_app_shutdown();
+    LOG("exit: handing over to EmuStation");
+    as_app_shutdown();
     launch_frontend();
     exit(0);
 }
@@ -134,70 +149,147 @@ static void run_frames(Runner *r) {
     if (r->ff || r->ff_hold) {
         static const int speeds[] = { 2, 3, 4, 8 };
         n = speeds[settings_get("emu.ff_speed", NULL)];
-    } else if (!r->vsync_locked) {
-        /* display and core rates differ (PAL games, 120 Hz desktop monitors): pace by time */
+    } else if (!r->vsync_locked || r->dt < 0.66f / r->fps) {
+        /* display and core rates differ (PAL games, 120 Hz desktop monitors), or the loop isn't
+         * held by vsync at all (a hidden desktop window): pace by time */
         r->acc += r->dt * r->fps;
         n = (int)r->acc;
         r->acc -= n;
         if (n > 3) { n = 3; r->acc = 0; }
     }
-    for (int i = 0; i < n; i++) {
-        r->core.run();
-        r->frames_this_sec++;
+    emu_thread_frames(r, n);   /* the emulation thread runs them (inline in desktop captures) */
+}
+
+/* Loading card: the same card the frontend shows when you pick a game (art, "Starting" or
+ * "Resuming", title, spinner), drawn as soon as the runner has a screen and redrawn between the
+ * slow steps, so the hand-off doesn't sit on a black screen while the core and the ROM load. */
+typedef struct Loading { AsImage *art; AsArt fa; char title[160]; const char *status; } Loading;
+
+static void loading_open(Loading *L, Runner *r, const char *title, bool resuming) {
+    memset(L, 0, sizeof(*L));
+    char stem[160];
+    path_stem(stem, sizeof(stem), r->rom);
+    str_copy(L->title, sizeof(L->title), title && *title ? title : stem);
+    L->status = resuming ? "Resuming" : "Starting";
+    int w = 0, h = 0;
+    uint8_t *px = game_art_load(r->sys->id, r->rom, L->title, &w, &h);
+    if (!px) {   /* no box art: the system cover, as in the library */
+        char rel[64];
+        snprintf(rel, sizeof(rel), "assets/logos/%s.png", r->sys->id);
+        int lw = 0, lh = 0;
+        uint8_t *logo = as_rgba_load(as_asset(rel), 0, &lw, &lh);
+        L->art = game_art_system_cover(r->sys, logo, lw, lh);
+        free(logo);
+    } else {
+        L->art = as_image_rgba(px, w, h);
+        free(px);
     }
+    AsArt fa = { L->art, L->title, NULL, as_hex(r->sys->color), NULL };
+    L->fa = fa;
+}
+
+static void loading_draw(Loading *L) {
+    const AsTheme *t = as_theme();
+    as_gfx_begin_frame();
+    as_ambient(as_art_color(&L->fa));
+    as_backdrop();
+    AsRect ar = as_rect(AS_SCREEN_W * 0.5f - AS_U(10), AS_U(13), AS_U(20), AS_U(20));
+    as_elevation(ar, AS_R_LG, AS_ELEV_3);
+    as_art(ar, AS_R_LG, &L->fa);
+    float y = as_bottom(ar) + AS_U(4);
+    as_txt(AS_T_META, L->status, AS_SCREEN_W * 0.5f, y, t->text3, AS_AL_CENTER);
+    as_txt_fit(AS_T_TITLE, L->title, AS_SCREEN_W * 0.5f, y + AS_U(3), AS_SCREEN_W - AS_U(20), t->text, AS_AL_CENTER);
+    as_spinner(AS_SCREEN_W * 0.5f, y + AS_U(10), AS_U(4), t->text2);
+    as_gfx_end_frame();
+#ifndef __vita__
+    if (getenv("EMUSTATION_SHOT_LOADING")) { as_screenshot(getenv("EMUSTATION_SHOT_LOADING")); exit(0); }   /* design review */
+#endif
+    SDL_RenderPresent(REN);
+}
+
+static void loading_close(Loading *L) {
+    if (L->art) as_image_free(L->art);
+    L->art = NULL;
 }
 
 int main(int argc, char **argv) {
     Runner *r = &g_run;
-    const char *core_id = NULL, *system_id = NULL, *rom = NULL;
+    const char *core_id = NULL, *system_id = NULL, *rom = NULL, *title = NULL;
     bool fresh = false;
-#ifdef CRESCENT_CORE_ID
-    core_id = CRESCENT_CORE_ID;
+    int load_slot = -1;   /* --slot N: start from that save state (game details, Save states) */
+#ifdef EMUSTATION_CORE_ID
+    core_id = EMUSTATION_CORE_ID;
 #endif
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--core") && i + 1 < argc) core_id = argv[++i];
         else if (!strcmp(argv[i], "--system") && i + 1 < argc) system_id = argv[++i];
         else if (!strcmp(argv[i], "--rom") && i + 1 < argc) rom = argv[++i];
+        else if (!strcmp(argv[i], "--title") && i + 1 < argc) title = argv[++i];
+        else if (!strcmp(argv[i], "--slot") && i + 1 < argc) load_slot = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--fresh")) fresh = true;
     }
     paths_init(argv[0]);
+    LOG("runner %s start: system=%s rom=%s%s", core_id ? core_id : "?", system_id ? system_id : "?",
+        rom ? rom : "?", fresh ? " fresh" : "");
     settings_load();
     prefs_init();
     char assets[PATH_MAX_LEN] = "";
 #ifndef __vita__
-    if (!getenv("CRESCENT_BIN")) {
+    if (!getenv("EMUSTATION_BIN")) {
         char tmp[PATH_MAX_LEN];
         str_copy(tmp, sizeof(tmp), argv[0]);
-        setenv("CRESCENT_BIN", dirname(tmp), 1);
+        setenv("EMUSTATION_BIN", dirname(tmp), 1);
     }
-    /* captures run in Felt's headless mode: hidden 1x window, fixed frame step, fixed clock */
-    if (getenv("CRESCENT_SHOT")) setenv("FELT_SHOT", getenv("CRESCENT_SHOT"), 0);
-    str_copy(assets, sizeof(assets), getenv("CRESCENT_ASSETS") ? getenv("CRESCENT_ASSETS") : getenv("CRESCENT_BIN"));
+    /* captures run in Astro's headless mode: hidden 1x window, fixed frame step, fixed clock */
+    if (getenv("EMUSTATION_SHOT")) setenv("ASTRO_SHOT", getenv("EMUSTATION_SHOT"), 0);
+    str_copy(assets, sizeof(assets), getenv("EMUSTATION_ASSETS") ? getenv("EMUSTATION_ASSETS") : getenv("EMUSTATION_BIN"));
 #endif
-    FeAppConfig cfg = { .title = "Crescent", .asset_root = *assets ? assets : NULL, .theme = "assets/theme.md" };
-    if (!fe_app_init(&cfg)) return 1;
+    AsAppConfig cfg = { .title = "EmuStation", .asset_root = *assets ? assets : NULL, .theme = "assets/theme.md" };
+    if (!as_app_init(&cfg)) {
+        LOG("runner: UI init failed (%s)", SDL_GetError());
+        launch_frontend_error(0x43524E31); /* "CRN1": the runner could not open its window */
+        return 1;
+    }
+    LOG("runner: UI ready");
+#ifndef __vita__   /* the Vita writes to sceAudioOut itself (audio.c) */
     if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) LOG("audio init: %s", SDL_GetError());
+#endif
     prefs_apply();
 
     r->sys = system_id ? system_find(system_id) : NULL;
     if (!r->sys || !rom || !core_id) {
         r->sys = system_get(0);
-        fatal_screen(r, "Nothing to run", "Start games from Crescent's library.", NULL);
+        fatal_screen(r, "Nothing to run", "Start games from EmuStation's library.", NULL);
     }
     str_copy(r->rom, sizeof(r->rom), rom);
+    if (title && *title) str_copy(r->title, sizeof(r->title), title);
+    else path_stem(r->title, sizeof(r->title), rom);
     plat_set_cpu_clock(atoi(settings_get_id("emu.cpu_clock", r->sys->id)));
+
+    if (load_slot >= 0 && !state_exists(r, load_slot)) { LOG("runner: slot %d not found, starting normally", load_slot); load_slot = -1; }
+    bool will_resume = load_slot < 0 && !fresh && settings_get("emu.autoload", r->sys->id) && state_exists(r, -1);
+    Loading load;
+    loading_open(&load, r, title, will_resume);
+    if (load_slot >= 0) load.status = load_slot ? "Loading save state" : "Loading backup";
+    loading_draw(&load);
+    LOG("runner: loading card shown");
 
     if (!core_load(r, core_id)) {
         char tech[96];
         snprintf(tech, sizeof(tech), "Emulator: %s", core_id);
-        fatal_screen(r, "Emulator missing", "This emulator isn't part of your Crescent install. Reinstall Crescent, or pick another emulator in the system settings.", tech);
+        fatal_screen(r, "Emulator missing", "This emulator isn't part of your EmuStation install. Reinstall EmuStation, or pick another emulator in the system settings.", tech);
     }
+    LOG("runner: core ready");
+    loading_draw(&load);
     if (!core_load_game(r, rom)) {
         char msg[400], tech[160];
         snprintf(msg, sizeof(msg), "The file may be damaged, or the game needs a BIOS file in %s/system.", paths_root());
         snprintf(tech, sizeof(tech), "Emulator: %s · %s", r->info.library_name, path_filename(rom));
         fatal_screen(r, "This game didn't start", msg, tech);
     }
+
+    LOG("runner: game started by the core");
+    loading_draw(&load);
 
     SDL_DisplayMode mode;
     r->display_hz = (SDL_GetWindowDisplayMode(SDL_RenderGetWindow(REN), &mode) == 0 && mode.refresh_rate > 0) ? mode.refresh_rate : 60;
@@ -213,15 +305,25 @@ int main(int argc, char **argv) {
     r->slot = 1;
     r->slot_thumb_slot = -99;
 
+    LOG("runner: video, audio and battery save ready");
     bool resumed = false;
-    if (!fresh && settings_get("emu.autoload", r->sys->id) && state_exists(r, -1)) {
+    if (will_resume || load_slot >= 0) {
         r->core.run(); /* some cores need one frame before accepting a state */
-        resumed = state_load(r, -1);
+        resumed = state_load(r, load_slot >= 0 ? load_slot : -1);
+        LOG("runner: %s loaded", load_slot >= 0 ? "save state" : "resume point");
+        if (load_slot >= 0) r->slot = load_slot;   /* the quick menu starts on the slot you came from */
     }
-    static const char *combo_hint[] = { "Select + Start for the menu", "L + R + Select for the menu",
-                                        "Tap the top-right corner for the menu" };
-    fe_toast_show(FE_TOAST_INFO, resumed ? "Resumed where you left off" : combo_hint[settings_get("input.menu_combo", NULL)]);
-    const char *shot = getenv("CRESCENT_SHOT"); /* desktop design review: capture a frame and quit */
+    loading_close(&load);
+    emu_thread_start(r);
+    /* always say how to reach the menu, also when resuming: it's the only way back out */
+    static const char *combo_hint[] = { "Select + Start", "L + R + Select", "Tap the top-right corner" };
+    char hint[96];
+    char done[32] = "";
+    if (resumed && load_slot >= 0) snprintf(done, sizeof(done), load_slot ? "Slot %d loaded · " : "Backup loaded · ", load_slot);
+    else if (resumed) str_copy(done, sizeof(done), "Resumed · ");
+    snprintf(hint, sizeof(hint), "%s%s for the menu", done, combo_hint[settings_get("input.menu_combo", NULL)]);
+    as_toast_show(AS_TOAST_INFO, hint);
+    const char *shot = getenv("EMUSTATION_SHOT"); /* desktop design review: capture a frame and quit */
     int shot_frames = 0;
 
     r->session_start_us = plat_ticks_us();
@@ -233,12 +335,24 @@ int main(int argc, char **argv) {
         if (shot) r->dt = 1.0f / 60.0f;
         last = now;
 
-        if (!fe_frame_begin()) runner_exit(r);
+        /* frame timing for the tick log: slowest frame and average CPU work per frame */
+        static float dt_max;
+        static uint64_t work_sum, work_n;
+        /* per-stage time (us), logged each second while the quick menu is open: emulation/input,
+         * game picture, menu drawing (CPU), and present (Astro's flush + SDL_RenderPresent, which
+         * waits for the GPU and vsync) */
+        static uint64_t st_update, st_video, st_ui, st_present;
+        dt_max = fmaxf(dt_max, r->dt);
+        uint64_t work_start = now;
+        if (!as_frame_begin()) runner_exit(r);
+        static uint64_t st_begin;
+        st_begin += plat_ticks_us() - work_start;   /* Astro: input polling, touch, animation clock */
         sync_input(r);
 
         if (r->menu_open) qmenu_update(r);
         else if (input_check_hotkeys(r)) qmenu_open(r);
         if (!r->menu_open) run_frames(r);
+        uint64_t t_update = plat_ticks_us();
 
         /* stats + periodic battery-save flush */
         r->fps_timer += r->dt;
@@ -246,28 +360,57 @@ int main(int argc, char **argv) {
             r->fps_shown = r->frames_this_sec / r->fps_timer;
             /* every 10 s: proves the loop, video and input are alive (see docs: Vita3K lessons) */
             static int tick_n;
-            if (tick_n++ % 10 == 0) LOG("tick fps=%.1f frame_hash=%08x held=%04x touch=%d@%d,%d menu=%d", r->fps_shown, g_frame_hash,
-                (unsigned)r->in.held, r->in.front.down, r->in.front.x, r->in.front.y, r->menu_open);
+            unsigned pushed, under, fill;
+            audio_stats(&pushed, &under, &fill);
+            if (tick_n++ % 10 == 0)
+                LOG("tick fps=%.1f skipped=%u core=%.1fms/frame slowest=%.1fms main=%.1fms%s held=%04x lx=%d ly=%d menu=%d audio=%u/s under=%u fill=%u",
+                    r->fps_shown, r->frames_skipped, r->frames_this_sec ? r->core_us / 1000.0 / r->frames_this_sec : 0.0,
+                    dt_max * 1000, work_n ? work_sum / work_n / 1000.0 : 0.0, emu_threaded() ? " (threaded)" : "",
+                    (unsigned)r->in.held, r->in.lx, r->in.ly, r->menu_open, pushed, under, fill);
+            static int menu_log_n;
+            if (r->menu_open && work_n && menu_log_n++ % 5 == 0) {   /* every 5 s while the menu is open */
+                extern uint64_t g_qm_time[4];
+                double n = (double)work_n * 1000.0;
+                LOG("menu frame avg: update %.1fms (input %.1f), picture %.1fms, menu %.1fms "
+                    "(panel %.1f, header %.1f, rows %.1f, card+hints %.1f), present %.1fms (%llu frames)",
+                    st_update / n, st_begin / n, st_video / n, st_ui / n,
+                    g_qm_time[0] / n, g_qm_time[1] / n, g_qm_time[2] / n, g_qm_time[3] / n,
+                    st_present / n, (unsigned long long)work_n);
+            }
+            r->frames_skipped = 0;
+            r->core_us = 0;
+            dt_max = 0; work_sum = work_n = 0;
+            st_update = st_video = st_ui = st_present = st_begin = 0;
+            { extern uint64_t g_qm_time[4]; memset(g_qm_time, 0, sizeof(g_qm_time)); }
             r->frames_this_sec = 0;
             r->fps_timer = 0;
         }
         if (sram_interval > 0 && !r->menu_open) {
             r->sram_timer += r->dt;
-            if (r->sram_timer >= sram_interval) { r->sram_timer = 0; sram_save(r, false); }
+            if (r->sram_timer >= sram_interval) {   /* the core must be idle while its memory is read */
+                r->sram_timer = 0;
+                emu_thread_pause(r);
+                sram_save(r, false);
+                emu_thread_resume(r);
+            }
         }
 
         SDL_SetRenderDrawColor(REN, 0, 0, 0, 255);
         SDL_RenderClear(REN);
+        if (r->av_changed) { emu_thread_pause(r); video_init(r); emu_thread_resume(r); }
         video_draw(r, 1.0f);
+        uint64_t t_video = plat_ticks_us();
         draw_overlays(r);
         qmenu_draw(r);
+        uint64_t t_ui = plat_ticks_us();
+        st_update += t_update - work_start; st_video += t_video - t_update; st_ui += t_ui - t_video;
         if (shot) {
             shot_frames++;
-            if (shot_frames == 40 && getenv("CRESCENT_SHOT_MENU")) { qmenu_open(r); r->menu.sel = atoi(getenv("CRESCENT_SHOT_MENU")); }
-            if (shot_frames == (getenv("CRESCENT_SHOT_FRAME") ? atoi(getenv("CRESCENT_SHOT_FRAME")) : 90)) {
-                fe_toast_draw();
-                fe_gfx_end_frame();
-                fe_screenshot(shot);
+            if (shot_frames == 40 && getenv("EMUSTATION_SHOT_MENU")) { qmenu_open(r); r->menu.sel = atoi(getenv("EMUSTATION_SHOT_MENU")); }
+            if (shot_frames == (getenv("EMUSTATION_SHOT_FRAME") ? atoi(getenv("EMUSTATION_SHOT_FRAME")) : 90)) {
+                as_toast_draw();
+                as_gfx_end_frame();
+                as_screenshot(shot);
                 sram_save(r, true);
                 state_save(r, 1);
                 audio_shutdown();
@@ -275,7 +418,13 @@ int main(int argc, char **argv) {
                 exit(0);
             }
         }
-        fe_frame_end();
+        work_sum += plat_ticks_us() - work_start;   /* everything up to present (vsync wait excluded) */
+        work_n++;
+        uint64_t t_present0 = plat_ticks_us();
+        as_frame_end();
+        st_present += plat_ticks_us() - t_present0;
+        static bool first_shown;
+        if (!first_shown) { first_shown = true; LOG("runner: first game frame on screen"); }
     }
     runner_exit(r);
     return 0;

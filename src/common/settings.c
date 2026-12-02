@@ -24,10 +24,15 @@ static const char *const clock_ids[]  = { "333", "444", "500" };
 static const char *const clock_lbl[]  = { "333 MHz (battery)", "444 MHz", "500 MHz (overclock)" };
 static const char *const menu_ids[]   = { "select_start", "l_r_select", "touch" };
 static const char *const menu_lbl[]   = { "Select + Start", "L + R + Select", "Tap top-right corner" };
+/* accents in the order of assets/theme.md's Accents table (Moonlight first, then Astro's five) */
+static const char *const accent_ids[] = { "moonlight", "iris", "peach", "mint", "rose", "sky" };
+static const char *const accent_lbl[] = { "Moonlight", "Iris", "Peach", "Mint", "Rose", "Sky" };
 static const char *const confirm_ids[]= { "auto", "cross", "circle" };
 static const char *const confirm_lbl[]= { "System default", "Cross", "Circle" };
 static const char *const sort_ids[]   = { "name", "recent", "playtime" };
 static const char *const sort_lbl[]   = { "Name", "Recently played", "Most played" };
+static const char *const fskip_ids[]  = { "auto", "off" };
+static const char *const fskip_lbl[]  = { "Auto", "Off" };
 static const char *const rear_ids[]   = { "off", "ff", "menu" };
 static const char *const rear_lbl[]   = { "Off", "Hold to fast-forward", "Open quick menu" };
 
@@ -42,7 +47,7 @@ static const OptionDef k_defs[] = {
     { "display.show_fps", "Display", "Show FPS", "Frame rate counter in the corner while playing.",
       OPT_BOOL, NULL, NULL, 0, 0, 0, 1, 1, false, true },
     /* Audio */
-    { "audio.enabled", "Audio", "Sound", NULL, OPT_BOOL, NULL, NULL, 0, 1, 0, 1, 1, true, true },
+    { "audio.enabled", "Audio", "Sound", "Turn sound off for this system.", OPT_BOOL, NULL, NULL, 0, 1, 0, 1, 1, true, true },
     { "audio.volume", "Audio", "Volume", NULL, OPT_INT, NULL, NULL, 0, 100, 0, 100, 10, false, true },
     /* Emulation */
     { "emu.autosave", "Emulation", "Save state on exit", "Writes an auto state when you leave a game.",
@@ -51,6 +56,8 @@ static const OptionDef k_defs[] = {
       OPT_BOOL, NULL, NULL, 0, 1, 0, 1, 1, true, false },
     { "emu.sram_interval", "Emulation", "Battery save flush", "How often in-game saves are written to the memory card.",
       OPT_ENUM, ENUM(sram_ids, sram_lbl), 1, 0, 0, 0, false, false },
+    { "emu.frameskip", "Emulation", "Frame skip", "Auto: when a game can't keep up (Super FX games like Yoshi's Island), the emulator skips drawing some frames so the game and its sound stay at full speed. Off: every frame is drawn, and heavy games slow down.",
+      OPT_ENUM, ENUM(fskip_ids, fskip_lbl), 0, 0, 0, 0, true, true },
     { "emu.ff_speed", "Emulation", "Fast-forward speed", NULL,
       OPT_ENUM, ENUM(ff_ids, ff_lbl), 1, 0, 0, 0, false, true },
     { "emu.cpu_clock", "Emulation", "CPU clock", "Higher clocks help demanding cores at some battery cost.",
@@ -62,10 +69,12 @@ static const OptionDef k_defs[] = {
       OPT_BOOL, NULL, NULL, 0, 0, 0, 1, 1, true, true },
     { "input.menu_combo", "Controls", "Quick menu shortcut", NULL,
       OPT_ENUM, ENUM(menu_ids, menu_lbl), 0, 0, 0, 0, false, false },
-    { "input.rear_touch", "Controls", "Rear touchpad", NULL,
-      OPT_ENUM, ENUM(rear_ids, rear_lbl), 1, 0, 0, 0, false, false },
+    { "input.rear_touch", "Controls", "Rear touchpad", "Off by default, so fingers resting on the back of the Vita do nothing.",
+      OPT_ENUM, ENUM(rear_ids, rear_lbl), 0, 0, 0, 0, false, false },
     /* Interface */
     { "ui.theme", "Interface", "Theme", NULL, OPT_THEME, NULL, NULL, 0, 0, 0, 0, 0, false, false },
+    { "ui.accent", "Interface", "Accent", "The colour of focus, buttons and highlights.",
+      OPT_ENUM, ENUM(accent_ids, accent_lbl), 0, 0, 0, 0, false, false },
     { "ui.confirm", "Interface", "Confirm button", NULL,
       OPT_ENUM, ENUM(confirm_ids, confirm_lbl), 0, 0, 0, 0, false, false },
     { "ui.sort", "Interface", "Sort games by", NULL,
@@ -224,4 +233,21 @@ void settings_set_theme_names(const char *const *names, int count) {
 const char *settings_theme_name(void) {
     const char *v = ini_get(&g_ini, "ui.theme", "Night");
     return v;
+}
+
+int settings_installed_cores(const SystemInfo *s) {
+    int n = 0;
+    for (int i = 0; i < system_core_count(s); i++) n += launch_core_available(s->cores[i].id) ? 1 : 0;
+    return n;
+}
+
+void settings_cycle_core(const SystemInfo *s, int dir) {
+    int n = system_core_count(s), cur = 0;
+    const char *id = settings_core_for(s->id);
+    for (int i = 0; i < n; i++) if (!strcmp(s->cores[i].id, id)) cur = i;
+    for (int step = 1; step <= n; step++) {
+        const char *next = s->cores[((cur + dir * step) % n + n) % n].id;
+        if (launch_core_available(next)) { settings_set_core_for(s->id, next); break; }
+    }
+    settings_save();
 }

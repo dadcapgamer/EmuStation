@@ -52,6 +52,11 @@ void gamelist_free(GameList *l);
 void gamelist_push(GameList *l, const Game *g);
 
 void format_playtime(uint32_t secs, char *dst, int cap);
+/* Per-game emulator: NULL means "use the system's". library_core_for() is what a launch uses: the
+ * game's own choice if that emulator ships, otherwise the system's. */
+const char *library_game_core(int system, const char *rom_path);
+void library_set_game_core(int system, const char *rom_path, const char *core_id);   /* NULL clears */
+const char *library_core_for(int system, const char *rom_path);
 void format_ago(int64_t epoch, char *dst, int cap);
 /* Compact form for tight spaces: "Today", "1 h ago", "Yesterday", "3 d ago". */
 void format_ago_short(int64_t epoch, char *dst, int cap);

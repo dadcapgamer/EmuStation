@@ -1,0 +1,6 @@
+#!/bin/sh
+# Stand-in for arm-vita-eabi-g++ while building libretro cores: cores/cores.cmake puts this folder
+# first on PATH, so each core's own Makefile picks it up (host tools such as PicoDrive's Cyclone
+# generator still use the Mac's compiler). The Vita tuning goes LAST so it overrides the core's
+# own -O2: full optimisation for the Vita's Cortex-A9 with NEON and hardware floating point.
+exec "$EMUSTATION_VITASDK_BIN/arm-vita-eabi-g++" "$@" $EMUSTATION_CORE_FLAGS
