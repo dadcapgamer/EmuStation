@@ -18,12 +18,15 @@ System, Game Gear and Mega Drive / Genesis. PC Engine, Neo Geo Pocket Color, Won
 ## For players
 
 1. Download `EmuStation.vpk` from the release and install it with VitaShell.
-2. Copy your games to `ux0:data/EmuStation/roms/<system>/`, for example `roms/gba/`, `roms/snes/`,
-   `roms/gb/`. EmuStation makes a folder for each system it can play. It also scans
-   `ux0:roms/<system>/`.
-3. Optional box art: `ux0:data/EmuStation/media/<system>/<rom name>.png`. File names from
+2. Open EmuStation once. Installing doesn't create any folders; the first launch sets up
+   `ux0:data/EmuStation/` with an empty folder in `roms/` for every system it can play (see the
+   folder names below), plus `media/`, `system/`, `saves/` and `states/`. If you delete a folder,
+   it comes back the next time EmuStation starts.
+3. Copy your games to `ux0:data/EmuStation/roms/<system>/`, for example `roms/gba/`, `roms/snes/`,
+   `roms/gb/`. EmuStation also scans `ux0:roms/<system>/`.
+4. Optional box art: `ux0:data/EmuStation/media/<system>/<rom name>.png`. File names from
    libretro-thumbnails work.
-4. BIOS files, where a core needs one (such as `gba_bios.bin` for accurate GBA), go in
+5. BIOS files, where a core needs one (such as `gba_bios.bin` for accurate GBA), go in
    `ux0:data/EmuStation/system/`.
 
 EmuStation used to be called Crescent (title ID `CRSC00001`). EmuStation has its own title ID
@@ -34,7 +37,8 @@ Crescent bubble.
 The LiveArea art and the splash mark (`assets/logos/emustation.svg`) come from the Vita Apps Figma
 file, exported as 8-bit indexed PNGs.
 
-Folder names: `nes snes gb gbc gba sms gg md pce ngp ws a26`
+Folder names (created for you in `roms/` on first launch): `nes snes gb gbc gba sms gg md`. Builds
+with the optional cores add `pce ngp ws a26`.
 
 | In menus | |
 |---|---|
