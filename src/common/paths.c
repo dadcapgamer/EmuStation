@@ -1,6 +1,7 @@
 #include "paths.h"
 #include "util.h"
 #include "systems.h"
+#include "launch.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -8,6 +9,8 @@
 #ifdef __vita__
 #include <psp2/io/fcntl.h>
 #include <psp2/io/stat.h>
+#else
+#include <unistd.h>
 #endif
 
 static char g_root[PATH_MAX_LEN];
@@ -81,11 +84,22 @@ void paths_init(const char *argv0) {
         paths_data(p, sizeof(p), dirs[i]);
         mkdir_p(p);
     }
-    /* one folder per system so players can see where games go */
+    /* One folder per system this build can play, so players see where games go. Systems with no
+     * core in the VPK get none, and an empty one left by an older version is removed (rmdir only
+     * removes empty folders, so games put there are never touched). */
     for (int i = 0; i < system_count(); i++) {
+        const SystemInfo *s = system_get(i);
+        bool playable = false;
+        for (int k = 0; k < system_core_count(s) && !playable; k++)
+            playable = launch_core_available(s->cores[k].id);
         char p[PATH_MAX_LEN];
-        snprintf(p, sizeof(p), "%s/roms/%s", g_root, system_get(i)->id);
-        mkdir_p(p);
+        snprintf(p, sizeof(p), "%s/roms/%s", g_root, s->id);
+        if (playable) mkdir_p(p);
+#ifdef __vita__
+        else sceIoRmdir(p);
+#else
+        else rmdir(p);
+#endif
     }
 #ifdef __vita__
     if (moved > 0) LOG("moved " OLD_ROOT " to " NEW_ROOT);

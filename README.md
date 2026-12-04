@@ -19,7 +19,8 @@ System, Game Gear and Mega Drive / Genesis. PC Engine, Neo Geo Pocket Color, Won
 
 1. Download `EmuStation.vpk` from the release and install it with VitaShell.
 2. Copy your games to `ux0:data/EmuStation/roms/<system>/`, for example `roms/gba/`, `roms/snes/`,
-   `roms/gb/`. EmuStation also scans `ux0:roms/<system>/`.
+   `roms/gb/`. EmuStation makes a folder for each system it can play. It also scans
+   `ux0:roms/<system>/`.
 3. Optional box art: `ux0:data/EmuStation/media/<system>/<rom name>.png`. File names from
    libretro-thumbnails work.
 4. BIOS files, where a core needs one (such as `gba_bios.bin` for accurate GBA), go in
