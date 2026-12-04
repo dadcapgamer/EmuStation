@@ -1,0 +1,6 @@
+#!/bin/sh
+# Stand-in for readelf while building libretro cores: cores/cores.cmake puts this folder first on
+# PATH. PicoDrive's tools/mkoffsets.sh reads struct offsets for its ARM assembly out of compiled
+# objects with plain `readelf`, which macOS doesn't have; without this every offset comes out as 0
+# and the core crashes on the Vita (e.g. BackFill in pico/draw_arm.S writing through NULL).
+exec "${EMUSTATION_VITASDK_BIN:-$VITASDK/bin}/arm-vita-eabi-readelf" "$@"
