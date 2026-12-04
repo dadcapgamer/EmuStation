@@ -5,6 +5,7 @@
 #include "runner.h"
 
 #include <math.h>
+#include <string.h>
 #include "../common/settings.h"
 #include "../common/util.h"
 
@@ -80,16 +81,42 @@ int16_t input_state_cb(unsigned port, unsigned device, unsigned index, unsigned 
     }
 }
 
+/* The buttons of each "Quick menu shortcut" choice (settings.c's menu_ids). "touch" uses none. */
+static uint32_t combo_mask(const char *id) {
+    if (!strcmp(id, "select_start")) return BIT(BTN_SELECT) | BIT(BTN_START);
+    if (!strcmp(id, "l_r_start"))    return BIT(BTN_L) | BIT(BTN_R) | BIT(BTN_START);
+    if (!strcmp(id, "l_r_select"))   return BIT(BTN_L) | BIT(BTN_R) | BIT(BTN_SELECT);
+    return 0;
+}
+
+/* Start and Select in the combo are held back from the game for a moment after they go down, so
+ * pressing them a frame or two before the rest of the combo doesn't pause the game underneath the
+ * quick menu. If the combo doesn't follow, the game gets the press HOLD_US late. L and R are never
+ * held back: games use them for play, and lag there would be felt. */
+#define HOLD_US 80000
+#define TAP_US  50000
+
 bool input_check_hotkeys(Runner *r) {
     /* release suppression once the buttons are let go */
     r->suppress &= r->in.held;
     uint32_t h = r->in.held, p = r->in.pressed;
-    bool open = false;
-    switch (settings_get("input.menu_combo", NULL)) {
-    case 0: open = (h & BIT(BTN_SELECT)) && (h & BIT(BTN_START)) && (p & (BIT(BTN_SELECT) | BIT(BTN_START))); break;
-    case 1: open = (h & BIT(BTN_L)) && (h & BIT(BTN_R)) && (h & BIT(BTN_SELECT)) && (p & (BIT(BTN_L) | BIT(BTN_R) | BIT(BTN_SELECT))); break;
-    case 2: break;
+    uint32_t combo = combo_mask(settings_get_id("input.menu_combo", NULL));
+    bool open = combo && (h & combo) == combo && (p & combo);
+
+    static uint64_t down_at[BTN_COUNT], tap_until[BTN_COUNT];
+    uint64_t now = plat_ticks_us();
+    uint32_t hold = 0, tap = 0, gate = combo & (BIT(BTN_START) | BIT(BTN_SELECT));
+    for (int b = 0; b < BTN_COUNT; b++) {
+        if (!(gate & BIT(b))) { tap_until[b] = 0; continue; }
+        if (p & BIT(b)) { down_at[b] = now; tap_until[b] = 0; }
+        if ((h & BIT(b)) && now - down_at[b] < HOLD_US) hold |= BIT(b);
+        /* a tap shorter than the hold: the game never saw it, so play it back now, for long
+         * enough that a core polling once per frame catches it */
+        if ((r->in.released & BIT(b)) && now - down_at[b] < HOLD_US) tap_until[b] = now + TAP_US;
+        if (now < tap_until[b]) tap |= BIT(b);
     }
+    r->hold_back = hold;
+    r->tap = tap;
     /* the top-right corner always works too: none of these systems use the touch screen */
     if (r->in.front_tapped && r->in.front.x > SCREEN_W - 120 && r->in.front.y < 100) open = true;
     /* PS TV with a DualShock: L3+R3 always works, since there is no touch screen. */
@@ -99,6 +126,6 @@ bool input_check_hotkeys(Runner *r) {
     static bool rear_was;
     if (rear == 2 && r->in.rear.down && !rear_was) open = true;
     rear_was = r->in.rear.down;
-    if (open) { r->suppress = h; LOG("quick menu: opened (held=%04x)", (unsigned)h); } /* do not leak the combo into the game */
+    if (open) { r->suppress = h; r->hold_back = 0; r->tap = 0; memset(tap_until, 0, sizeof(tap_until)); LOG("quick menu: opened (held=%04x)", (unsigned)h); } /* do not leak the combo into the game */
     return open;
 }

@@ -111,6 +111,8 @@ typedef struct Runner {
     int slot_thumb_slot;
     AsImage *logo;        /* the system's logo, for the quick menu header */
     uint32_t suppress;    /* buttons held when the menu closed: ignored until released */
+    uint32_t hold_back;   /* combo keys just pressed: kept from the game until the combo can't follow */
+    uint32_t tap;         /* combo keys tapped too briefly to get past hold_back: replayed to the game */
 
     /* sram */
     float sram_timer;

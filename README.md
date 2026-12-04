@@ -45,7 +45,7 @@ Folder names: `nes snes gb gbc gba sms gg md pce ngp ws a26`
 
 | In game | |
 |---|---|
-| Select + Start | Quick menu: save or load state, display, core options, reset, exit |
+| Select + Start | Quick menu: save or load state, display, core options, reset, exit. Change the shortcut in Settings → Controls (L + R + Start, L + R + Select, or a tap in the top-right corner, which always works) |
 | Rear touchpad (hold) | Fast-forward |
 
 EmuStation doesn't include any games or BIOS files. Use your own legally obtained copies.

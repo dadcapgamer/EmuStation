@@ -60,7 +60,7 @@ void plat_poll(InputState *in) {
     if (k[SDL_SCANCODE_W]) h |= BIT(BTN_R);
     if (k[SDL_SCANCODE_BACKSPACE] || k[SDL_SCANCODE_RSHIFT]) h |= BIT(BTN_SELECT);
     if (k[SDL_SCANCODE_RETURN]) h |= BIT(BTN_START);
-    if (k[SDL_SCANCODE_TAB]) h |= BIT(BTN_SELECT) | BIT(BTN_START);
+    if (k[SDL_SCANCODE_TAB]) h |= BIT(BTN_L) | BIT(BTN_R) | BIT(BTN_SELECT) | BIT(BTN_START); /* every combo */
     if (k[SDL_SCANCODE_ESCAPE]) h |= BIT(BTN_CIRCLE);
     in->lx = in->ly = in->rx = in->ry = 0;
     if (g_pad) {

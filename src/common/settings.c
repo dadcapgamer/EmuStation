@@ -22,8 +22,11 @@ static const char *const sram_ids[]   = { "0", "5", "15", "60" };
 static const char *const sram_lbl[]   = { "On exit only", "Every 5 s", "Every 15 s", "Every minute" };
 static const char *const clock_ids[]  = { "333", "444", "500" };
 static const char *const clock_lbl[]  = { "333 MHz (battery)", "444 MHz", "500 MHz (overclock)" };
-static const char *const menu_ids[]   = { "select_start", "l_r_select", "touch" };
-static const char *const menu_lbl[]   = { "Select + Start", "L + R + Select", "Tap top-right corner" };
+/* stored by id, so the order can change; input.c's combo_mask() reads the ids.
+ * No PS button: tried and dropped 2026-12-03 (see docs/ARCHITECTURE.md §6). A saved "ps" from that
+ * build is reset to the default in settings_load(). */
+static const char *const menu_ids[]   = { "select_start", "l_r_start", "l_r_select", "touch" };
+static const char *const menu_lbl[]   = { "Select + Start", "L + R + Start", "L + R + Select", "Tap top-right corner" };
 /* accents in the order of assets/theme.md's Accents table (Moonlight first, then Astro's five) */
 static const char *const accent_ids[] = { "moonlight", "iris", "peach", "mint", "rose", "sky" };
 static const char *const accent_lbl[] = { "Moonlight", "Iris", "Peach", "Mint", "Rose", "Sky" };
@@ -67,7 +70,7 @@ static const OptionDef k_defs[] = {
       OPT_BOOL, NULL, NULL, 0, 1, 0, 1, 1, true, true },
     { "input.swap_ab", "Controls", "Swap A / B", "Puts A on Cross and B on Square.",
       OPT_BOOL, NULL, NULL, 0, 0, 0, 1, 1, true, true },
-    { "input.menu_combo", "Controls", "Quick menu shortcut", NULL,
+    { "input.menu_combo", "Controls", "Quick menu shortcut", "Opens the menu while you play. A tap in the top-right corner always works too.",
       OPT_ENUM, ENUM(menu_ids, menu_lbl), 0, 0, 0, 0, false, false },
     { "input.rear_touch", "Controls", "Rear touchpad", "Off by default, so fingers resting on the back of the Vita do nothing.",
       OPT_ENUM, ENUM(rear_ids, rear_lbl), 0, 0, 0, 0, false, false },
@@ -107,6 +110,9 @@ void settings_load(void) {
     ini_init(&g_ini);
     paths_data(g_path, sizeof(g_path), "config.ini");
     ini_load(&g_ini, g_path);
+    /* the PS button shortcut was withdrawn: back to the default, written on the next save */
+    const char *combo = ini_get(&g_ini, "input.menu_combo", NULL);
+    if (combo && !strcmp(combo, "ps")) settings_set("input.menu_combo", NULL, settings_find("input.menu_combo")->def);
 }
 
 void settings_save(void) {

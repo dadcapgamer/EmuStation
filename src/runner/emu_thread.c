@@ -118,7 +118,8 @@ void emu_thread_frames(Runner *r, int n) {
     if (n <= 0) return;
     if (!g_started) {   /* inline: the main thread runs them itself */
         r->in_core = r->in;
-        r->suppress_core = r->suppress;
+        r->in_core.held |= r->tap;
+        r->suppress_core = r->suppress | r->hold_back;
         for (int i = 0; i < n; i++) {
             uint64_t t0 = plat_ticks_us();
             run_one(r);
@@ -128,7 +129,8 @@ void emu_thread_frames(Runner *r, int n) {
     }
     SDL_LockMutex(g_lock);
     g_in_next = r->in;
-    g_suppress_next = r->suppress;
+    g_in_next.held |= r->tap;
+    g_suppress_next = r->suppress | r->hold_back;
     g_cap = n > 1 ? n * 2 : 2;
     g_due = MIN(g_due + n, g_cap);
     SDL_CondSignal(g_work);

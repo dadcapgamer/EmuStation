@@ -316,12 +316,14 @@ int main(int argc, char **argv) {
     loading_close(&load);
     emu_thread_start(r);
     /* always say how to reach the menu, also when resuming: it's the only way back out */
-    static const char *combo_hint[] = { "Select + Start", "L + R + Select", "Tap the top-right corner" };
+    const char *combo_id = settings_get_id("input.menu_combo", NULL);
+    char combo_lbl[48];
+    settings_value_label(settings_find("input.menu_combo"), settings_get("input.menu_combo", NULL), combo_lbl, sizeof(combo_lbl));
     char hint[96];
     char done[32] = "";
     if (resumed && load_slot >= 0) snprintf(done, sizeof(done), load_slot ? "Slot %d loaded · " : "Backup loaded · ", load_slot);
     else if (resumed) str_copy(done, sizeof(done), "Resumed · ");
-    snprintf(hint, sizeof(hint), "%s%s for the menu", done, combo_hint[settings_get("input.menu_combo", NULL)]);
+    snprintf(hint, sizeof(hint), "%s%s for the menu", done, !strcmp(combo_id, "touch") ? "Tap the top-right corner" : combo_lbl);
     as_toast_show(AS_TOAST_INFO, hint);
     const char *shot = getenv("EMUSTATION_SHOT"); /* desktop design review: capture a frame and quit */
     int shot_frames = 0;

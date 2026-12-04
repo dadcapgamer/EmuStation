@@ -113,9 +113,15 @@ a half-written save.
 | L / R, Select / Start, D-pad, left stick (optional D-pad) | same | same |
 | PS TV DualShock L2 / R2 / L3 / R3 | L2 / R2 / L3 / R3 | same |
 
-- **Quick menu**: Select+Start, L+R+Select, or a tap in the top-right corner (configurable). L3+R3
-  always works on PS TV. The keys of the combo are held back from the game until you release
-  them.
+- **Quick menu**: Select+Start (default), L+R+Start, L+R+Select, or only a tap in the top-right
+  corner (Settings → Controls → Quick menu shortcut). The corner tap always works, and L3+R3
+  always works on PS TV. Once the combo fires, its keys are held back from the game until you
+  release them. Start and Select are also held back for 80 ms after they go down, so pressing one
+  a frame before the rest of the combo doesn't pause the game too; without the combo the game gets
+  the press 80 ms late (a shorter tap is replayed). L and R are never delayed.
+  No PS button: locking it from the shell (as Emu4Vita does) froze EmuStation on a PCH-2000 on
+  3.65 right after the press arrived, and the only way out was a reboot. A saved "ps" from that
+  test build falls back to Select+Start.
 - **Rear touchpad**: off, hold to fast-forward, or open the quick menu.
 - The frontend honours the system's Cross/Circle confirm setting (Japanese units), and you can
   override it.

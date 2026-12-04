@@ -29,6 +29,9 @@ For each: the game starts, picture and sound are right, it runs at full speed, a
 
 ## In game
 - [ ] Select + Start opens the quick menu; save a state, load it back, and the thumbnail is right.
+- [ ] Settings → Controls → Quick menu shortcut: L + R + Start and L + R + Select each open the
+      menu (and the launch toast names the chosen combo); the choice survives a restart. The game
+      underneath isn't paused by the Start/Select of the combo, and Start alone still pauses it.
 - [ ] Battery saves survive quitting and relaunching.
 - [ ] Exit to the menu, then Resume puts you back where you were.
 - [ ] Holding the rear touchpad fast-forwards.
