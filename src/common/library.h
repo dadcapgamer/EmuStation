@@ -45,8 +45,20 @@ void library_set_favorite(Game *g, bool fav);
 void library_add_playtime(int system, const char *rom_path, uint32_t seconds);
 void library_save(void);
 
-/* "/a;/b" folders scanned for a system (default <root>/roms/<id>, plus ux0:roms/<id> on Vita). */
+/* "/a;/b" folders scanned for a system (<ROM folder>/<id>, plus ux0:roms/<id> on Vita). */
 void library_rom_dirs(int system, char *dst, int cap);
+
+/* The ROM folder: holds one subfolder per system (gba, snes, ...). The default is <root>/roms;
+ * Settings can pick another folder anywhere on the card ("library.rom_root" in config.ini).
+ * A saved folder that is missing at launch (card swapped, folder deleted) is kept in config.ini
+ * but the default is used until it comes back or the user resets it. */
+const char *library_rom_root(void);           /* the folder in use */
+void library_default_rom_root(char *dst, int cap);
+const char *library_rom_root_saved(void);     /* the chosen folder, NULL when using the default */
+bool library_rom_root_missing(void);          /* a chosen folder is set but wasn't found */
+void library_set_rom_root(const char *dir);   /* NULL = back to the default; saves config.ini */
+/* How many of the systems have a subfolder in dir (to warn about a folder with none). */
+int  library_system_folders_in(const char *dir);
 
 void gamelist_free(GameList *l);
 void gamelist_push(GameList *l, const Game *g);

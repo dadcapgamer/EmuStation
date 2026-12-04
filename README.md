@@ -29,6 +29,13 @@ System, Game Gear and Mega Drive / Genesis. PC Engine, Neo Geo Pocket Color, Won
 5. BIOS files, where a core needs one (such as `gba_bios.bin` for accurate GBA), go in
    `ux0:data/EmuStation/system/`.
 
+Games somewhere else? In Settings → Library → ROM folder, choose any folder on any memory card
+(`ux0:`, `uma0:`, `imc0:` and so on). It should hold the same per-system folders as `roms/`
+(`gba/`, `snes/` ...). EmuStation scans it right away; box art, saves, states and BIOS files stay in
+`ux0:data/EmuStation/`. Reset to default goes back to `ux0:data/EmuStation/roms/`. If the chosen
+folder is missing when EmuStation starts (card swapped, folder deleted), EmuStation uses the default
+folder and says so, and it keeps your choice for when the folder comes back.
+
 EmuStation used to be called Crescent (title ID `CRSC00001`). EmuStation has its own title ID
 (`EMUS00001`). The first time it runs, it moves `ux0:data/Crescent` to `ux0:data/EmuStation` in
 place, so your games, saves, states and settings come with it. After that, you can delete the old
@@ -85,11 +92,15 @@ capture one screen:
 tools/shot.sh /tmp/home.png "r,r,ok,d"
 ```
 
-Both builds need [Astro](https://github.com/dadcapgamer/astro) checked out beside EmuStation (`../astro`; override with `-DASTRO_DIR=...`):
+Both builds need [Astro](https://github.com/dadcapgamer/astro) and
+[media-common](https://github.com/dadcapgamer/media-common) (its folder browser is the ROM folder
+picker) checked out beside EmuStation (`../astro`, `../media-common`; override with
+`-DASTRO_DIR=...`, `-DMEDIA_COMMON_DIR=...`):
 
 ```bash
 git clone https://github.com/dadcapgamer/EmuStation.git
 git clone https://github.com/dadcapgamer/astro.git
+git clone https://github.com/dadcapgamer/media-common.git
 cd EmuStation
 ```
 
@@ -123,7 +134,7 @@ How it works: see `docs/ARCHITECTURE.md`.
   gpSP and VBA Next; non-commercial terms for Snes9x 2005/2010, Genesis Plus GX and PicoDrive. That
   means EmuStation builds must stay free. `THIRD_PARTY_NOTICES.md` explains how they combine and
   where each core's source is.
-- `libretro.h` and libretro-common (MIT), stb_image / stb_image_write (public domain). Through Astro:
+- `libretro.h` and libretro-common (MIT), media-common (MIT), stb_image / stb_image_write (public domain). Through Astro:
   Figtree (SIL OFL 1.1) and Mage Icons (Apache 2.0).
 - System logos: [Monochrome Gaming Logos](https://github.com/HVR88/Monochrome-Gaming-Logos) by HVR88.
   The logos are trademarks of their owners and are used for identification only.

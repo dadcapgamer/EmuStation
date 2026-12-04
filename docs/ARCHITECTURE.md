@@ -39,6 +39,7 @@ On desktop the same flow uses `execv`, and a single `emustation_runner` loads
 | `src/common/` | ini store, paths, **system registry**, **settings table**, ROM library, launch hand-off | both |
 | `src/platform/` | `platform.h` + Vita (`sceCtrl`/`sceTouch`/`scePower`) and desktop (SDL keyboard/pad) | both |
 | `../astro/` | **Astro**, the shared Vita design system: drawing, input and touch, motion, components | frontend |
+| `../media-common/` | shared with Mixtape and Cutscene; only its folder browser is linked, for the ROM folder picker (`screen_picker.c`) | frontend |
 | `src/frontend/` | Library / Systems / Favorites / Settings, game lists, sheets, box art and system covers (`covers.c`) | frontend |
 | `src/shared/` | option lists built from data (`menu.c`) and settings applied to Astro (`prefs.c`) | both |
 | `src/runner/` | libretro host: core loading/env, video, audio, input, states, quick menu | runner |

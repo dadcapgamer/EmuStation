@@ -45,6 +45,7 @@ same way.
 | `libretro.h` | `third_party/libretro/` | MIT |
 | stb_image, stb_image_write, by Sean Barrett | `third_party/stb/` | Public domain or MIT, your choice |
 | Astro, with its fonts, icons and libraries | `../astro` | MIT; see Astro's `THIRD_PARTY_NOTICES.md` |
+| media-common's folder browser (frontend only) | `../media-common` | MIT |
 | System logos: Monochrome Gaming Logos, by HVR88 | `assets/logos/` | **No licence stated**; see below |
 
 ## System logos

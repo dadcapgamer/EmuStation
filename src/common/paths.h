@@ -6,7 +6,8 @@
  *   <root>/config.ini            global settings + per-system overrides
  *   <root>/library.ini           favorites, play time, last played
  *   <root>/session.ini           frontend cursor, restored after a game exits
- *   <root>/roms/<system>/        default ROM folders (extra folders configurable)
+ *   <root>/roms/<system>/        default ROM folders; Settings > ROM folder can pick another
+ *                                folder for the per-system folders (library_rom_root())
  *   <root>/media/<system>/       box art: <rom stem>.png (libretro-thumbnails names work)
  *   <root>/saves/<system>/       battery saves (.srm)
  *   <root>/states/<system>/      save states (.st0-.st9, .auto) + .png thumbnails

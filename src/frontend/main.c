@@ -132,7 +132,8 @@ static void frame(App *a) {
     a->live = a->sheet_kind == SHEET_NONE;
     if (!a->live) sheets_input(a);
     if (a->screen == SCR_HOME) home_frame(a);
-    else games_frame(a);
+    else if (a->screen == SCR_GAMES) games_frame(a);
+    else picker_frame(a);
     sheets_draw(a);
     /* screen changes: the new screen fades up from the ground */
     float fade = as_spring(as_id("app.fade"), 0.f, AS_SPRING_GLIDE);
@@ -185,6 +186,12 @@ int main(int argc, char **argv) {
     home_enter(a);
     restore_session(a);
     LOG("frontend: library and session loaded");
+    if (library_rom_root_missing()) {   /* card swapped or folder deleted: say why the library changed */
+        const char *saved = library_rom_root_saved(), *name = path_filename(saved);
+        char msg[160];
+        snprintf(msg, sizeof(msg), "ROM folder %s not found. Using the default.", *name ? name : saved);
+        as_toast_show(AS_TOAST_ERROR, msg);
+    }
     for (int i = 1; i + 1 < argc; i++) {
         if (!strcmp(argv[i], "--launch-error")) {
             char msg[96];

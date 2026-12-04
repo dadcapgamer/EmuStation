@@ -87,18 +87,85 @@ static void split_title(const char *stem, char *title, int tcap, char *tags, int
     }
 }
 
+#define ROM_ROOT_KEY "library.rom_root"
+static char g_rom_root[PATH_MAX_LEN];
+static bool g_rom_root_missing;
+
+void library_default_rom_root(char *dst, int cap) { paths_data(dst, cap, "roms"); }
+
+const char *library_rom_root_saved(void) {
+    const char *v = ini_get(settings_ini(), ROM_ROOT_KEY, NULL);
+    return v && *v ? v : NULL;
+}
+
+/* opendir, not stat: stat fails on a bare device root ("uma0:") on the Vita */
+static bool folder_ok(const char *dir) {
+    DIR *d = opendir(dir);
+    if (d) closedir(d);
+    return d != NULL;
+}
+
+static void resolve_rom_root(void) {
+    const char *saved = library_rom_root_saved();
+    g_rom_root_missing = saved && !folder_ok(saved);
+    if (saved && !g_rom_root_missing) str_copy(g_rom_root, sizeof(g_rom_root), saved);
+    else library_default_rom_root(g_rom_root, sizeof(g_rom_root));
+    if (g_rom_root_missing) LOG("rom folder %s not found, using %s", saved, g_rom_root);
+}
+
+const char *library_rom_root(void) {
+    if (!g_rom_root[0]) resolve_rom_root();
+    return g_rom_root;
+}
+
+bool library_rom_root_missing(void) {
+    library_rom_root();
+    return g_rom_root_missing;
+}
+
+void library_set_rom_root(const char *dir) {
+    char def[PATH_MAX_LEN];
+    library_default_rom_root(def, sizeof(def));
+    if (dir && *dir && str_cmp_ci(dir, def)) ini_set(settings_ini(), ROM_ROOT_KEY, dir);
+    else ini_remove(settings_ini(), ROM_ROOT_KEY);   /* choosing the default folder is a reset */
+    settings_save();
+    resolve_rom_root();
+    library_invalidate();
+    LOG("rom folder: %s", g_rom_root);
+}
+
+int library_system_folders_in(const char *dir) {
+    int n = 0;
+    for (int i = 0; i < system_count(); i++) {
+        char p[PATH_MAX_LEN];
+        path_join(p, sizeof(p), dir, system_get(i)->id);
+        n += dir_exists(p) ? 1 : 0;
+    }
+    return n;
+}
+
+/* Adds dir to the ";" list unless it's already there (a chosen ROM folder of ux0:roms would
+ * otherwise list every game twice). */
+static void add_dir(char *dst, int cap, const char *dir) {
+    char tmp[1024];
+    str_copy(tmp, sizeof(tmp), dst);
+    for (char *t = strtok(tmp, ";"); t; t = strtok(NULL, ";")) if (!str_cmp_ci(t, dir)) return;
+    if (*dst) str_append(dst, cap, ";");
+    str_append(dst, cap, dir);
+}
+
 void library_rom_dirs(int system, char *dst, int cap) {
     const SystemInfo *s = system_get(system);
-    char key[96];
+    char key[96], dir[PATH_MAX_LEN];
     snprintf(key, sizeof(key), "system.%s.rom_dirs", s->id);
     const char *custom = ini_get(settings_ini(), key, NULL);
-    char def[PATH_MAX_LEN];
-    snprintf(def, sizeof(def), "%s/roms/%s", paths_root(), s->id);
+    dst[0] = 0;
+    path_join(dir, sizeof(dir), library_rom_root(), s->id);
+    add_dir(dst, cap, dir);
 #ifdef __vita__
     /* Also pick up the folder layout other Vita emulators use. */
-    snprintf(dst, cap, "%s;ux0:roms/%s;ux0:data/EMU4VITA/roms/%s", def, s->id, s->id);
-#else
-    str_copy(dst, cap, def);
+    snprintf(dir, sizeof(dir), "ux0:roms/%s", s->id);            add_dir(dst, cap, dir);
+    snprintf(dir, sizeof(dir), "ux0:data/EMU4VITA/roms/%s", s->id); add_dir(dst, cap, dir);
 #endif
     if (custom && *custom) { str_append(dst, cap, ";"); str_append(dst, cap, custom); }
 }

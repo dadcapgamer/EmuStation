@@ -24,7 +24,7 @@
 
 #define TH (as_theme())
 
-typedef enum { SCR_HOME, SCR_GAMES } ScreenId;
+typedef enum { SCR_HOME, SCR_GAMES, SCR_PICKER } ScreenId;
 typedef enum { TAB_LIBRARY, TAB_SYSTEMS, TAB_FAVORITES, TAB_SETTINGS, TAB_COUNT } Tab;
 typedef enum { SHEET_NONE, SHEET_GAME, SHEET_SYSTEM, SHEET_CONFIRM, SHEET_STATES } SheetKind;
 
@@ -98,3 +98,8 @@ void sheets_draw(App *a);               /* draw + touch, after the screen */
 /* screen_settings.c */
 void settings_enter(App *a);
 void settings_body(App *a, AsRect body);
+void settings_focus(App *a, int item_id);
+
+/* screen_picker.c: choose the ROM folder (Settings > ROM folder) */
+void picker_enter(App *a);
+void picker_frame(App *a);

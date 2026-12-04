@@ -15,7 +15,7 @@
 
 #define ROWS_W AS_U(66)
 
-enum { ST_OPT_BASE = 1000, ST_CORE_BASE = 500, ST_VERSION = 1, ST_DATA, ST_CORES, ST_LOGOS };
+enum { ST_OPT_BASE = 1000, ST_CORE_BASE = 500, ST_VERSION = 1, ST_DATA, ST_CORES, ST_LOGOS, ST_ROMS, ST_ROMS_RESET };
 
 static AsIcon icon_for(const char *key) {
     static const struct { const char *k; AsIcon f; } map[] = {
@@ -33,10 +33,10 @@ static AsIcon icon_for(const char *key) {
 
 /* The home Settings tab holds only app-wide options. Picture, sound, speed and CPU options belong
  * to a system or a game: they live in each system's settings (Systems tab, then Triangle) and in
- * the in-game quick menu. A leading "#" starts a group. */
+ * the in-game quick menu. A leading "#" starts a group; "@roms" is the ROM folder rows. */
 static const char *const k_home[] = {
     "#Appearance", "ui.theme", "ui.accent", "ui.animations", "ui.clock_24h",
-    "#Library",    "ui.sort", "ui.show_empty",
+    "#Library",    "@roms", "ui.sort", "ui.show_empty",
     "#Controls",   "ui.confirm", "input.swap_ab", "input.analog_dpad", "input.menu_combo", "input.rear_touch",
     "#Saving",     "emu.autoload", "emu.autosave", "emu.sram_interval",
 };
@@ -51,6 +51,12 @@ static void build(App *a) {
     menu_reset(m, "Settings", NULL);
     for (size_t k = 0; k < ARRAY_LEN(k_home); k++) {
         if (k_home[k][0] == '#') { menu_add_header(m, k_home[k] + 1); continue; }
+        if (!strcmp(k_home[k], "@roms")) {
+            MenuItem *it = menu_add(m, ST_ROMS, "ROM folder", library_rom_root());
+            it->icon = as_icon_folder;   /* a value row (Astro chevron rows show no value); ✕ opens the picker */
+            if (library_rom_root_saved()) menu_add(m, ST_ROMS_RESET, "Reset to default", NULL)->icon = as_icon_refresh;
+            continue;
+        }
         int i = def_index(k_home[k]);
         if (i < 0) continue;
         const OptionDef *d = settings_def(i);
@@ -87,6 +93,10 @@ static void build(App *a) {
     m->active = true;
 }
 
+void settings_focus(App *a, int id) {
+    for (int i = 0; i < a->settings.count; i++) if (a->settings.items[i].id == id) a->settings.sel = i;
+}
+
 void settings_enter(App *a) {
     if (!a->settings.sel) a->settings.sel = 1;
     build(a);
@@ -94,6 +104,15 @@ void settings_enter(App *a) {
 
 static void change(App *a, MenuAction act, int id) {
     if (act == MENU_NONE || act == MENU_CLOSE) return;
+    if (id == ST_ROMS && act == MENU_ACTIVATE) { picker_enter(a); return; }
+    if (id == ST_ROMS_RESET && act == MENU_ACTIVATE) {
+        library_set_rom_root(NULL);
+        home_enter(a);   /* rescan */
+        build(a);
+        settings_focus(a, ST_ROMS);   /* the reset row is gone: stay on the folder row */
+        as_toast_show(AS_TOAST_SUCCESS, "ROM folder reset to the default");
+        return;
+    }
     if (id >= ST_CORE_BASE && id < ST_OPT_BASE) {
         settings_cycle_core(system_get(id - ST_CORE_BASE), act == MENU_LEFT ? -1 : 1);
         build(a);
@@ -143,7 +162,27 @@ static const char *help_for(const MenuItem *it, const char **note) {
     switch (it->id) {
     case ST_LOGOS: return "Monochrome system logos by HVR88, from github.com/HVR88/Monochrome-Gaming-Logos. "
                           "Logos are trademarks of their owners and are used for identification only.";
-    case ST_DATA: return "ROMs, box art, saves, states and settings all live here.";
+    case ST_DATA: return "Box art, saves, states, BIOS files and settings live here, and ROMs unless you choose another ROM folder.";
+    case ST_ROMS: {
+        static char buf[PATH_MAX_LEN + 160];
+        if (library_rom_root_missing()) {
+            snprintf(buf, sizeof(buf), "Couldn't find %s, so the default folder is in use. Insert that memory card, "
+                     "or choose another folder.", library_rom_root_saved());
+            *note = "Reset to default forgets the missing folder.";
+        } else {
+            snprintf(buf, sizeof(buf), "Holds one folder per system: gba, snes, md and so on. "
+                     "Press to choose another folder on any memory card.");
+            *note = "Box art stays in the data folder's media folder, and EmuStation also scans ux0:roms.";
+        }
+        return buf;
+    }
+    case ST_ROMS_RESET: {
+        static char buf[PATH_MAX_LEN + 64];
+        char def[PATH_MAX_LEN];
+        library_default_rom_root(def, sizeof(def));
+        snprintf(buf, sizeof(buf), "Go back to %s and scan it again. Your chosen folder isn't touched.", def);
+        return buf;
+    }
     case ST_CORES: return "Each system's emulator can be changed in its system settings.";
     default: return "EmuStation, a libretro frontend for the PlayStation Vita.";
     }
@@ -182,6 +221,8 @@ void settings_body(App *a, AsRect body) {
         float y = c.y + as_txt_wrap(AS_T_CALLOUT, help, c.x, c.y, c.w, TH->text2, AS_AL_LEFT, 0);
         if (note) as_txt_wrap(AS_T_META, note, c.x, y + AS_U(2), c.w, TH->text3, AS_AL_LEFT, 0);
     }
+    bool opens = it && (it->id == ST_ROMS || it->id == ST_ROMS_RESET);
     AsHint h[] = { { AS_L, AS_R, "Switch tab" }, { AS_LEFT, AS_RIGHT, "Change" }, { AS_START, 0, "Back" } };
+    if (opens) h[1] = (AsHint){ AS_CONFIRM, 0, it->id == ST_ROMS ? "Choose" : "Reset" };
     app_hints(a, h, 3);
 }

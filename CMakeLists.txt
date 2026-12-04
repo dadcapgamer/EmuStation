@@ -34,7 +34,7 @@ set(COMMON_SRC
 set(SHARED_SRC src/shared/menu.c src/shared/prefs.c src/shared/game_art.c src/shared/splash.c)
 set(FRONTEND_SRC
   src/frontend/main.c src/frontend/covers.c src/frontend/screen_home.c
-  src/frontend/screen_games.c src/frontend/screen_settings.c ${SHARED_SRC})
+  src/frontend/screen_games.c src/frontend/screen_settings.c src/frontend/screen_picker.c ${SHARED_SRC})
 
 set(ASTRO_DESKTOP ${EMUSTATION_DESKTOP} CACHE BOOL "" FORCE)
 set(ASTRO_GALLERY OFF CACHE BOOL "" FORCE)
@@ -45,6 +45,10 @@ set(RUNNER_SRC
 
 include_directories(third_party/libretro third_party/stb)
 add_subdirectory(${ASTRO_DIR} astro)
+# media-common (../media-common, shared with Mixtape and Cutscene): its folder browser is the ROM
+# folder picker. Only the browser's objects are linked (mc_ui, mc_files).
+set(MEDIA_COMMON_DIR ${CMAKE_SOURCE_DIR}/../media-common CACHE PATH "media-common checkout")
+include(${MEDIA_COMMON_DIR}/media_common.cmake)
 
 if(EMUSTATION_DESKTOP)
   # ---------------------------------------------------------------- desktop
@@ -55,7 +59,7 @@ if(EMUSTATION_DESKTOP)
   add_library(emustation_base STATIC ${COMMON_SRC} src/platform/platform_sdl.c)
   target_link_libraries(emustation_base PUBLIC PkgConfig::SDL2 m)
   add_executable(emustation ${FRONTEND_SRC})
-  target_link_libraries(emustation emustation_base astro)
+  target_link_libraries(emustation emustation_base media_common astro)
   # build/assets mirrors the VPK: Astro's fonts and icons, EmuStation's logos and palette
   file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/assets)
   foreach(pair "${ASTRO_DIR}/assets/fonts;fonts" "${ASTRO_DIR}/assets/icons;icons"
@@ -104,7 +108,7 @@ target_include_directories(emustation_base PUBLIC $ENV{VITASDK}/arm-vita-eabi/in
 target_link_libraries(emustation_base PUBLIC ${VITA_STUBS})   # launch.c needs SceAppMgr wherever it lands
 # ---- frontend: eboot.bin
 add_executable(emustation ${FRONTEND_SRC})
-target_link_libraries(emustation emustation_base astro ${VITA_STUBS})
+target_link_libraries(emustation emustation_base media_common astro ${VITA_STUBS})
 vita_create_self(eboot.bin emustation UNSAFE)
 
 # ---- one runner per core: cores/<core>.self
