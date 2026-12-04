@@ -8,11 +8,15 @@ set -e
 out="$1"
 # PicoDrive's ARM assembly takes struct offsets from a header generated at build time with readelf
 # (tools/vita-cc/readelf). If that ever breaks, every offset is 0 and the core crashes on the Vita,
-# so stop here instead. Deleting the header makes the next build regenerate it.
+# so stop here instead. The header and the core's objects are deleted so the next build regenerates
+# the header and recompiles everything (PicoDrive's Makefile doesn't rebuild the .o files when only
+# the header changes).
 if [ -f pico/pico_int_offs.h ] && ! grep -Eq 'OFS_EST_HighCol[[:space:]]+0x0*[1-9a-fA-F]' pico/pico_int_offs.h; then
   echo "isolate_core: pico/pico_int_offs.h has no real struct offsets (OFS_EST_HighCol is 0 or missing);" >&2
-  echo "isolate_core: readelf failed during the PicoDrive build. Deleted the header; fix and rebuild." >&2
+  echo "isolate_core: readelf failed during the PicoDrive build. Deleted the header and objects; fix and rebuild." >&2
   rm -f pico/pico_int_offs.h
+  find . -name '*.o' ! -path './.git/*' -delete
+  find . -name '*_libretro_vita.a' -delete
   exit 1
 fi
 lib=$(find . -name '*_libretro_vita.a' | head -1)

@@ -172,8 +172,9 @@ These are starting points and haven't been tested on hardware yet. Check with
   `tools/mkoffsets.sh` generates by compiling probes and reading them back with plain `readelf`.
   macOS has none, so `tools/vita-cc/readelf` stands in with `arm-vita-eabi-readelf`. Without it
   every offset is 0 and games crash in `BackFill` (`pico/draw_arm.S`). `tools/isolate_core.sh`
-  fails the build if `OFS_EST_HighCol` comes out 0, and deletes the header so the next build
-  regenerates it.
+  fails the build if `OFS_EST_HighCol` comes out 0. It deletes the header and the core's objects so
+  the next build regenerates and recompiles them; PicoDrive's Makefile doesn't rebuild the
+  assembly when only the header changes.
 - **Cores' internal names clash** with each other and with the frontend (Genesis Plus GX has its
   own `audio_init` and `state_save`). `tools/isolate_core.sh` merges each core into one object
   and hides everything except `retro_*`, so this kind of clash can't happen.
