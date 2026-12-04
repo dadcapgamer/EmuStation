@@ -80,7 +80,14 @@ capture one screen:
 tools/shot.sh /tmp/home.png "r,r,ok,d"
 ```
 
-Both builds need Astro checked out beside EmuStation (`../astro`; override with `-DASTRO_DIR=...`).
+Both builds need [Astro](https://github.com/dadcapgamer/astro) checked out beside EmuStation (`../astro`; override with `-DASTRO_DIR=...`):
+
+```bash
+git clone https://github.com/dadcapgamer/EmuStation.git
+git clone https://github.com/dadcapgamer/astro.git
+cd EmuStation
+```
+
 The version lives in one place: `APP_VERSION` in `CMakeLists.txt`.
 
 ### Vita build
