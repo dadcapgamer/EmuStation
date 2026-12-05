@@ -9,11 +9,20 @@ Systems in the default build: NES, SNES, Game Boy, Game Boy Color, Game Boy Adva
 System, Game Gear and Mega Drive / Genesis. PC Engine, Neo Geo Pocket Color, WonderSwan and Atari
 2600 are in the registry; add their cores with `-DEMUSTATION_CORES=...`. All run on libretro cores.
 
-> **Public beta (0.9.0).** The menus run on a PS Vita 2000 (PCH-2000) on firmware 3.65 with
-> HENkaku Ensō. Playing games (the full loop: play, save states, back to the menu, resume) is
-> verified in Vita3K. On real hardware, game audio, speed and gpSP are still being checked; see
-> `TESTING.md`. It hasn't been tried yet on the original Vita (PCH-1000), on PS TV or on other
-> firmware. If you try it, please report back, even if everything works.
+> **Public beta (0.9.1).** Menus and games run on a PS Vita 2000 (PCH-2000) on firmware 3.65
+> with HENkaku Ensō, including the ROM folder setting. It hasn't been tried yet on the original
+> Vita (PCH-1000), on PS TV or on other firmware. If you try it, please report back, even if
+> everything works; `TESTING.md` lists what to check.
+
+## Screenshots
+
+| | |
+|---|---|
+| ![Library](docs/screenshots/library.png) | ![Systems](docs/screenshots/systems.png) |
+| ![Game list](docs/screenshots/game-list.png) | ![Game options](docs/screenshots/game-options.png) |
+
+Desktop renders of the Vita interface at its native 960×544, with homebrew test games. Console
+artwork shows until you add your own box art.
 
 ## For players
 
