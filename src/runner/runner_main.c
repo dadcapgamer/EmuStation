@@ -314,6 +314,10 @@ int main(int argc, char **argv) {
         if (load_slot >= 0) r->slot = load_slot;   /* the quick menu starts on the slot you came from */
     }
     loading_close(&load);
+    /* the warm-up frame and state load drained the silence primed at audio_init: refill it, and
+     * keep it full through the slow first frames (audio_settle), or cores that skip by the audio
+     * buffer skip nearly every frame for the first seconds */
+    audio_prime();
     emu_thread_start(r);
     /* always say how to reach the menu, also when resuming: it's the only way back out */
     const char *combo_id = settings_get_id("input.menu_combo", NULL);

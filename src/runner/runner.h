@@ -144,6 +144,8 @@ void audio_set_rate(double in_rate, double core_fps, double display_hz);
 void audio_sample(int16_t l, int16_t r);
 size_t audio_sample_batch(const int16_t *data, size_t frames);
 void audio_set_muted(bool muted);
+void audio_prime(void);    /* top the ring up with silence before the game starts; core idle */
+void audio_settle(void);   /* core thread, before each frame: keeps the ring full just after a start */
 void audio_set_volume(int percent);
 void audio_shutdown(void);
 /* Sound buffer level for frame-skipping cores; returns false while muted or fast-forwarding. */

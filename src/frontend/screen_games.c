@@ -28,29 +28,45 @@ enum { G_FAV = 1, G_CORE, G_SYS, G_RESTART, G_STATES };
 enum { S_CORE = 100, S_OPT_BASE = 200 };
 
 /* ---------------------------------------------------------------- helpers */
-static char first_letter(const Game *g) {
+/* The group a game jumps by: its first letter (A-Z), '#' for digits and symbols, or its first
+ * character for names in other scripts (汉, あ, 한 ...), so L / R step through those too. */
+typedef struct { char s[8]; } Letter;
+
+static Letter first_letter(const Game *g) {
     const char *t = g->title;
     if (!strncmp(t, "The ", 4)) t += 4;
-    char c = (char)toupper((unsigned char)*t);
-    return isalpha((unsigned char)c) ? c : '#';
+    Letter l = { { '#', 0 } };
+    unsigned char c = (unsigned char)*t;
+    if (c < 0x80) {
+        if (isalpha(c)) l.s[0] = (char)toupper(c);
+        return l;
+    }
+    int n = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : c >= 0xC0 ? 2 : 0;
+    for (int i = 0; i < n; i++) {
+        if (i && ((unsigned char)t[i] & 0xC0) != 0x80) return l;   /* broken UTF-8: '#' */
+        l.s[i] = t[i];
+    }
+    if (n) l.s[n] = 0;
+    return l;
 }
+
+static bool same_letter(Letter a, Letter b) { return !strcmp(a.s, b.s); }
 
 static float visible_rows(AsRect body) { return body.h / ROW_H; }
 
 static void jump_letter(App *a, int dir, float visible) {
     if (!a->games.count) return;
-    char cur = first_letter(&a->games.items[a->list.index]);
+    Letter cur = first_letter(&a->games.items[a->list.index]);
     int i = a->list.index;
     if (dir > 0) {
-        while (i < a->games.count - 1 && first_letter(&a->games.items[i]) == cur) i++;
+        while (i < a->games.count - 1 && same_letter(first_letter(&a->games.items[i]), cur)) i++;
     } else {
-        if (i > 0 && first_letter(&a->games.items[i - 1]) != cur) i--;
-        char target = first_letter(&a->games.items[i]);
-        while (i > 0 && first_letter(&a->games.items[i - 1]) == target) i--;
+        if (i > 0 && !same_letter(first_letter(&a->games.items[i - 1]), cur)) i--;
+        Letter target = first_letter(&a->games.items[i]);
+        while (i > 0 && same_letter(first_letter(&a->games.items[i - 1]), target)) i--;
     }
     as_list_focus(&a->list, i, visible);
-    a->jump_letter[0] = first_letter(&a->games.items[i]);
-    a->jump_letter[1] = 0;
+    snprintf(a->jump_letter, sizeof a->jump_letter, "%s", first_letter(&a->games.items[i]).s);
     a->jump_t = 0.8f;
 }
 
@@ -164,7 +180,8 @@ void games_body(App *a, AsRect body, bool in_tabs) {
     float visible = visible_rows(body);
     int count = a->games.count;
     if (a->live) {
-        as_list_nav(&a->list, false, visible);
+        /* only on a press: called every frame it would pull a touch scroll back to the focus */
+        if (as_nav(AS_UP) || as_nav(AS_DOWN)) as_list_nav(&a->list, false, visible);
         if (as_nav(AS_LEFT)) as_list_focus(&a->list, MAX(0, a->list.index - (int)visible), visible);
         if (as_nav(AS_RIGHT)) as_list_focus(&a->list, MIN(count - 1, a->list.index + (int)visible), visible);
         if (!in_tabs) {   /* on the tabbed home L / R switch tabs instead */
@@ -469,7 +486,7 @@ static void states_launch(App *a, int i) {
 
 static void states_input(App *a) {
     if (as_pressed(AS_BACK)) { a->sheet_kind = SHEET_GAME; return; }
-    as_list_nav(&a->states_list, true, 4.f);
+    if (as_nav(AS_LEFT) || as_nav(AS_RIGHT)) as_list_nav(&a->states_list, true, 4.f);
     if (as_pressed(AS_CONFIRM)) states_launch(a, a->states_list.index);
 }
 

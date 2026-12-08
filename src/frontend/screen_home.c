@@ -85,7 +85,7 @@ static void library_body(App *a, AsRect body) {
             if (as_pressed(AS_CONFIRM)) play_or_options(a, &a->recent[0], a->lib_btn);
             if (as_pressed(AS_TRIANGLE)) sheet_open_game(a, &a->recent[0]);
         } else {
-            as_list_nav(&a->shelf, true, SHELF_VISIBLE);
+            if (as_nav(AS_LEFT) || as_nav(AS_RIGHT)) as_list_nav(&a->shelf, true, SHELF_VISIBLE);
             if (as_nav(AS_UP)) a->lib_zone = 0;
             const Game *g = &a->recent[1 + a->shelf.index];
             if (as_pressed(AS_CONFIRM)) app_launch(a, g, true);
@@ -184,7 +184,8 @@ static AsGesture tile_item(int i, AsRect r, bool focused, void *user) {
 static void systems_body(App *a, AsRect body) {
     if (!a->sys_count) return;
     if (a->live) {
-        as_list_nav(&a->sys, true, SYS_VISIBLE);
+        /* only on a press: called every frame it would pull a touch scroll back to the focus */
+        if (as_nav(AS_LEFT) || as_nav(AS_RIGHT)) as_list_nav(&a->sys, true, SYS_VISIBLE);
         if (as_pressed(AS_CONFIRM)) { open_system(a, a->sys.index); return; }
         if (as_pressed(AS_TRIANGLE)) sheet_open_system(a, a->systems[a->sys.index]);
     }

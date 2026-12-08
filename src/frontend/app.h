@@ -54,7 +54,7 @@ typedef struct App {
     int cur_sys;
     GameList games;
     AsList list;
-    char jump_letter[4];
+    char jump_letter[8];   /* UTF-8: a letter, '#', or a CJK character */
     float jump_t;
 
     /* sheets */

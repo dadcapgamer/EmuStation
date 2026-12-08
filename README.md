@@ -9,7 +9,7 @@ Systems in the default build: NES, SNES, Game Boy, Game Boy Color, Game Boy Adva
 System, Game Gear and Mega Drive / Genesis. PC Engine, Neo Geo Pocket Color, WonderSwan and Atari
 2600 are in the registry; add their cores with `-DEMUSTATION_CORES=...`. All run on libretro cores.
 
-> **Public beta (0.9.1).** Menus and games run on a PS Vita 2000 (PCH-2000) on firmware 3.65
+> **Public beta (0.9.2).** Menus and games run on a PS Vita 2000 (PCH-2000) on firmware 3.65
 > with HENkaku Ensō, including the ROM folder setting. It hasn't been tried yet on the original
 > Vita (PCH-1000), on PS TV or on other firmware. If you try it, please report back, even if
 > everything works; `TESTING.md` lists what to check.
@@ -32,7 +32,8 @@ artwork shows until you add your own box art.
    folder names below), plus `media/`, `system/`, `saves/` and `states/`. If you delete a folder,
    it comes back the next time EmuStation starts.
 3. Copy your games to `ux0:data/EmuStation/roms/<system>/`, for example `roms/gba/`, `roms/snes/`,
-   `roms/gb/`. EmuStation also scans `ux0:roms/<system>/`.
+   `roms/gb/`. EmuStation also scans `ux0:roms/<system>/`. Game names come from the file names,
+   in any language: Chinese, Japanese, Korean, Cyrillic, Greek and accented Latin all display.
 4. Optional box art: `ux0:data/EmuStation/media/<system>/<rom name>.png`. File names from
    libretro-thumbnails work.
 5. BIOS files, where a core needs one (such as `gba_bios.bin` for accurate GBA), go in

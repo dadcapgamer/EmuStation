@@ -36,6 +36,14 @@ static int g_volume = 256;           /* 8.8 fixed point */
 
 static unsigned ring_fill(void) { return (g_wr - g_rd) & (RING_FRAMES - 1); }
 static void prime(void);
+static int g_settle;   /* frames left in which audio_settle() keeps the ring topped up */
+void audio_prime(void) { if (g_dev && !g_muted) prime(); g_settle = 30; }
+/* Called by whichever thread runs the core, just before each frame (so it's the ring's only
+ * producer). For the first 30 frames after audio_prime() it refills the silence: the first frames
+ * of a game are slow (39 ms on the Vita), and each one drained the ring below the level where
+ * frame-skipping cores skip, so PicoDrive skipped nearly every frame for two seconds after a
+ * resume. After that, a core that really can't keep up skips frames as intended. */
+void audio_settle(void) { if (g_settle > 0) { g_settle--; if (g_dev && !g_muted && !g_run.ff && !g_run.ff_hold) prime(); } }
 
 static void callback(void *ud, Uint8 *stream, int len) {
     int16_t *out = (int16_t *)stream;
@@ -137,7 +145,9 @@ void audio_sample(int16_t l, int16_t r) {
 /* Fills the ring with silence up to the level dynamic rate control aims for (25%, ~43 ms). Called
  * whenever sound starts or resumes: from empty, the ±0.5% rate control took seconds to refill the
  * ring, and frame-skipping cores, seeing an empty buffer, skipped almost every frame meanwhile
- * (the stutter after closing the quick menu). Main thread, with the core idle. */
+ * (the stutter after closing the quick menu, and for a second after a resume, whose state load
+ * outlasted the priming at audio_init). Only from the ring's producer side: the main thread with
+ * the core idle, or the core's own thread (audio_settle). */
 static void prime(void) {
     unsigned target = RING_FRAMES / 4;
     while (ring_fill() < target) {
@@ -152,7 +162,7 @@ void audio_set_muted(bool m) {
     bool was = g_muted;
     g_muted = m;
     if (m) g_rd = g_wr;
-    else if (was || ring_fill() == 0) prime();
+    else if (was || ring_fill() == 0) { prime(); g_settle = 30; }
 }
 
 void audio_set_volume(int pct) { g_volume = CLAMP(pct, 0, 100) * 256 / 100; }

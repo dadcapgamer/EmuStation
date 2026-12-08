@@ -23,8 +23,8 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_EXTENSIONS ON)
 
 # One version for the whole app: the About screen, the log and the Vita's param.sfo (##.##).
-set(APP_VERSION 0.9.1)
-set(VITA_VERSION  "00.91")
+set(APP_VERSION 0.9.2)
+set(VITA_VERSION  "00.92")
 add_compile_definitions(EMUSTATION_VERSION="${APP_VERSION}")
 
 set(COMMON_SRC
@@ -120,6 +120,7 @@ set(VPK_FILES)
 # Astro's fonts and icons, and EmuStation's palette (assets/theme.md)
 set(ASTRO_FILES)
 astro_add_assets(ASTRO_FILES)
+astro_add_cjk_fonts(ASTRO_FILES)   # game names come from file names, in any language
 list(APPEND ASTRO_FILES ${CMAKE_SOURCE_DIR}/assets/theme.md assets/theme.md)
 list(LENGTH ASTRO_FILES nastro)
 while(nastro GREATER 1)

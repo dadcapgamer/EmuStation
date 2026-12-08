@@ -3,7 +3,7 @@
 Run through this on a real console before each release and note the model and firmware. Testers:
 anything you can tick off, or anything that fails, is a useful report.
 
-Console: ______ (PCH-1000 / PCH-2000 / PS TV)   Firmware: ______   Build: 0.9.1
+Console: ______ (PCH-1000 / PCH-2000 / PS TV)   Firmware: ______   Build: 0.9.2
 
 ## First launch
 - [ ] Installs from VitaShell and the bubble shows the EmuStation art.
@@ -40,7 +40,9 @@ For each: the game starts, picture and sound are right, it runs at full speed, a
 ## Menus
 - [ ] Start opens Settings, and Start again goes back.
 - [ ] Changing Theme and Accent re-colours everything, including the quick menu.
-- [ ] Touch scrolling and tapping work on every screen.
+- [ ] Touch scrolling and tapping work on every screen; a dragged list stays where you leave it.
+- [ ] Games named in Chinese, Japanese, Korean, Cyrillic or Greek show their names, not boxes, and
+      L / R in a game list steps through them by first character.
 - [ ] Leaving with the PS button and coming back doesn't hang; other apps still open after closing EmuStation.
 
 If anything fails, keep `ux0:data/EmuStation/log.txt` and open an issue.

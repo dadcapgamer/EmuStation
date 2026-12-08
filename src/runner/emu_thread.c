@@ -37,6 +37,7 @@ static SDL_Thread *g_thread;
 #endif
 
 static void run_one(Runner *r) {
+    audio_settle();
     if (r->audio_status_cb) {
         unsigned occ;
         bool under;
