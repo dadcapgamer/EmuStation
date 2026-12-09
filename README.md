@@ -9,7 +9,7 @@ Systems in the default build: NES, SNES, Game Boy, Game Boy Color, Game Boy Adva
 System, Game Gear and Mega Drive / Genesis. PC Engine, Neo Geo Pocket Color, WonderSwan and Atari
 2600 are in the registry; add their cores with `-DEMUSTATION_CORES=...`. All run on libretro cores.
 
-> **Public beta (0.9.2).** Menus and games run on a PS Vita 2000 (PCH-2000) on firmware 3.65
+> **Public beta (0.9.3).** Menus and games run on a PS Vita 2000 (PCH-2000) on firmware 3.65
 > with HENkaku Ensō, including the ROM folder setting. It hasn't been tried yet on the original
 > Vita (PCH-1000), on PS TV or on other firmware. If you try it, please report back, even if
 > everything works; `TESTING.md` lists what to check.

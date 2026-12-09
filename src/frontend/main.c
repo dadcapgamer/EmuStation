@@ -150,6 +150,8 @@ static AsButton script_button(const char *tok) {
     return AS_NO_BTN;
 }
 
+static void astro_log(const char *line) { log_msg("%s", line); }
+
 int main(int argc, char **argv) {
     App *a = &g_app;
     char assets[PATH_MAX_LEN] = "";
@@ -170,6 +172,7 @@ int main(int argc, char **argv) {
     prefs_init();
 
     AsAppConfig cfg = { .title = "EmuStation", .asset_root = *assets ? assets : NULL, .theme = "assets/theme.md" };
+    as_set_log(astro_log);   /* Astro's font loads and failures, in our log */
     if (!as_app_init(&cfg)) return 1;
     plat_set_cpu_clock(333); /* the menu does not need more */
     prefs_apply();
