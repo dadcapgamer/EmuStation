@@ -76,6 +76,16 @@ RETRO_API void retro_run(void) {
             if (((x >> 4) + (y >> 4)) & 1) { r >>= 1; g >>= 1; b >>= 1; }
             fb[y * W + x] = (uint16_t)((r << 11) | (g << 5) | b);
         }
+    /* a flat panel of pixel art with curves and diagonals, for checking the upscalers */
+    for (int y = 8; y < 72; y++)
+        for (int x = 8; x < 104; x++) {
+            int dx = x - 40, dy = y - 40, d2 = dx * dx + dy * dy;
+            uint16_t c = 0x18E3;                                    /* dark grey */
+            if (d2 <= 22 * 22) c = d2 >= 18 * 18 ? 0xFFE0 : 0xF800;  /* yellow ring, red disc */
+            if (x >= 70 && x < 100 && (y - 12) == (x - 70)) c = 0x07FF;   /* 1 px diagonal */
+            if (x >= 70 && x < 100 && y >= 44 && y < 70 && (y - 44) >= (x - 70) / 2) c = 0x07E0;   /* steep wedge */
+            fb[y * W + x] = c;
+        }
     for (int y = st.y - 8; y < st.y + 8; y++)
         for (int x = st.x - 8; x < st.x + 8; x++) fb[y * W + x] = box_color;
     video(fb, W, H, W * 2);

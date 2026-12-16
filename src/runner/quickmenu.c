@@ -27,6 +27,8 @@ static AsIcon display_icon(const char *key) {
     if (!strcmp(key, "display.aspect")) return as_icon_display;
     if (!strcmp(key, "display.filter")) return as_icon_image;
     if (!strcmp(key, "display.scale")) return as_icon_grid;
+    if (!strcmp(key, "display.effect")) return as_icon_list;
+    if (!strcmp(key, "display.effect_strength")) return as_icon_sun;
     return as_icon_info;
 }
 

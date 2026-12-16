@@ -36,7 +36,12 @@ static SceUID g_thread = -1;
 static SDL_Thread *g_thread;
 #endif
 
-static void run_one(Runner *r) {
+/* One core.run(). Returns true if it was an empty catch-up: no picture and no sound. Gambatte
+ * returns those after emulating a long stretch in one run (while a game has its screen off), until
+ * its frame count catches up with the time it ran; they take no time and carry nothing. */
+static bool run_one(Runner *r) {
+    uint32_t nulls = r->null_total;
+    unsigned sound = audio_pushed_total();
     audio_settle();
     if (r->audio_status_cb) {
         unsigned occ;
@@ -47,6 +52,18 @@ static void run_one(Runner *r) {
     r->core.run();
     r->frames_this_sec++;
     video_publish(r);
+    return audio_active() && r->null_total != nulls && audio_pushed_total() == sound;
+}
+
+/* A due frame: one run, then any empty catch-ups straight after it rather than one per screen
+ * refresh, which stalled the game and its sound for as long as the catching up took. */
+static void run_due(Runner *r) {
+    uint64_t t0 = plat_ticks_us();
+    bool empty = run_one(r);
+    for (int i = 0; empty && i < 240; i++) { empty = run_one(r); r->frames_this_sec--; }
+    uint64_t dt = plat_ticks_us() - t0;
+    r->core_us += dt;
+    if (dt > r->core_max_us) r->core_max_us = dt;
 }
 
 static void thread_main(void) {
@@ -60,9 +77,9 @@ static void thread_main(void) {
         r->in_core = g_in_next;           /* the input the main thread sampled for this frame */
         r->suppress_core = g_suppress_next;
         SDL_UnlockMutex(g_lock);
-        uint64_t t0 = plat_ticks_us();
-        run_one(r);
-        r->core_us += plat_ticks_us() - t0;
+        audio_producer_may_wait(true);   /* while this thread runs the core, it alone produces sound */
+        run_due(r);
+        audio_producer_may_wait(false);
         SDL_LockMutex(g_lock);
         g_busy = false;
         SDL_CondBroadcast(g_idle);
@@ -121,11 +138,7 @@ void emu_thread_frames(Runner *r, int n) {
         r->in_core = r->in;
         r->in_core.held |= r->tap;
         r->suppress_core = r->suppress | r->hold_back;
-        for (int i = 0; i < n; i++) {
-            uint64_t t0 = plat_ticks_us();
-            run_one(r);
-            r->core_us += plat_ticks_us() - t0;
-        }
+        for (int i = 0; i < n; i++) run_due(r);
         return;
     }
     SDL_LockMutex(g_lock);

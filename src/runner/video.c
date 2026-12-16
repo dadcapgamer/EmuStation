@@ -8,6 +8,9 @@
  *     texture, which the GPU then scales with bilinear: crisp pixels, no shimmer, no shader. (It
  *     used to pre-scale into a render target, but switching render targets every frame stalls
  *     SDL's GXM backend on the Vita.)
+ * Screen effects (scanlines, LCD grid) are drawn over the game as tiny pattern textures with one
+ * texel row (or column) per game line, stretched over the game image with bilinear filtering, so
+ * they follow the game's lines at any size, rotation included.
  * No SDL call ever happens on the emulation thread. */
 #include "runner.h"
 #include "../common/settings.h"
@@ -57,7 +60,7 @@ static void convert_1555(uint16_t *dst, const uint16_t *src, unsigned w) {
 /* Core callback (emulation thread): one copy into the back buffer, packed, in our texture format. */
 void video_refresh(const void *data, unsigned w, unsigned h, size_t pitch) {
     Runner *r = &g_run;
-    if (!data) { r->frames_skipped++; return; }   /* NULL = duplicate or skipped frame */
+    if (!data) { r->frames_skipped++; r->null_total++; return; }   /* NULL = duplicate or skipped frame */
     int bpp = bpp_of(r), b = r->front ^ 1;
     size_t row = (size_t)w * bpp;
     if (!r->fbuf[b] || row * h > r->fbuf_cap) return;   /* bigger than announced: wait for video_init */
@@ -142,6 +145,59 @@ static bool tex_fill(Runner *r, const uint8_t *src, int fw, int fh) {
 }
 
 /* Works out where the game image goes for the current aspect/scale settings. */
+static void dest_rect(Runner *r, SDL_FRect *d);
+
+/* Screen effect patterns. Each game line is FX_SUB texels, darkest at its last one, so with bilinear
+ * filtering the dark band sits between lines and fades into them. Rebuilt only when the effect, its
+ * strength or the game's resolution changes. */
+#define FX_SUB 4
+static SDL_Texture *fx_pattern(int lines, bool vertical, const float *alpha) {
+    SDL_Renderer *ren = as_gfx_renderer();
+    int n = lines * FX_SUB, w = vertical ? 2 : n, h = vertical ? n : 2;
+    SDL_Texture *t = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, w, h);
+    if (!t) return NULL;
+    uint32_t *px = malloc((size_t)w * h * 4);
+    if (!px) { SDL_DestroyTexture(t); return NULL; }
+    for (int i = 0; i < n; i++) {
+        uint32_t v = (uint32_t)(alpha[i % FX_SUB] * 255.f + 0.5f) << 24;   /* black, see-through */
+        if (vertical) { px[i * 2] = px[i * 2 + 1] = v; }
+        else { px[i] = px[n + i] = v; }
+    }
+    SDL_UpdateTexture(t, NULL, px, w * 4);
+    free(px);
+    SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
+    SDL_SetTextureScaleMode(t, SDL_ScaleModeLinear);
+    return t;
+}
+
+static void fx_free(Runner *r) {
+    if (r->fx_rows) SDL_DestroyTexture(r->fx_rows);
+    if (r->fx_cols) SDL_DestroyTexture(r->fx_cols);
+    r->fx_rows = r->fx_cols = NULL;
+    memset(r->fx_key, 0, sizeof(r->fx_key));
+}
+
+/* Draws the screen effect over the game image (dd and angle as the game was drawn). */
+static void fx_draw(Runner *r, const SDL_FRect *dd, double angle, uint8_t a) {
+    int fx = settings_get("display.effect", r->sys->id);   /* 0 off, 1 scanlines, 2 LCD grid */
+    if (!fx || !r->fb_w || !r->fb_h) return;
+    int pw = settings_get("display.effect_strength", r->sys->id);
+    if (r->fx_key[0] != fx || r->fx_key[1] != pw || r->fx_key[2] != r->fb_w || r->fx_key[3] != r->fb_h) {
+        fx_free(r);
+        static const float scan[3] = { 0.35f, 0.55f, 0.75f }, grid[3] = { 0.3f, 0.45f, 0.65f };
+        float s = fx == 1 ? scan[pw] : grid[pw];
+        float rows[FX_SUB], cols[FX_SUB] = { 0, 0, 0, s };
+        if (fx == 1) { rows[0] = 0; rows[1] = 0; rows[2] = s * 0.5f; rows[3] = s; }
+        else { rows[0] = 0; rows[1] = 0; rows[2] = 0; rows[3] = s; }
+        r->fx_rows = fx_pattern(r->fb_h, true, rows);
+        if (fx == 2) r->fx_cols = fx_pattern(r->fb_w, false, cols);
+        r->fx_key[0] = fx; r->fx_key[1] = pw; r->fx_key[2] = r->fb_w; r->fx_key[3] = r->fb_h;
+    }
+    SDL_Renderer *ren = as_gfx_renderer();
+    if (r->fx_rows) { SDL_SetTextureAlphaMod(r->fx_rows, a); SDL_RenderCopyExF(ren, r->fx_rows, NULL, dd, angle, NULL, SDL_FLIP_NONE); }
+    if (r->fx_cols) { SDL_SetTextureAlphaMod(r->fx_cols, a); SDL_RenderCopyExF(ren, r->fx_cols, NULL, dd, angle, NULL, SDL_FLIP_NONE); }
+}
+
 static void dest_rect(Runner *r, SDL_FRect *d) {
     const char *sid = r->sys->id;
     int aspect = settings_get("display.aspect", sid);
@@ -212,6 +268,7 @@ void video_draw(Runner *r, float alpha) {
         SDL_SetTextureBlendMode(r->sharp_tex, SDL_BLENDMODE_BLEND);
         SDL_SetTextureAlphaMod(r->sharp_tex, a);
         SDL_RenderCopyExF(ren, r->sharp_tex, &ssrc, &dd, angle, NULL, SDL_FLIP_NONE);
+        fx_draw(r, &dd, angle, a);
         return;
     }
     SDL_Rect src = { 0, 0, r->fb_w, r->fb_h };
@@ -219,6 +276,7 @@ void video_draw(Runner *r, float alpha) {
     SDL_SetTextureBlendMode(r->tex, SDL_BLENDMODE_BLEND);
     SDL_SetTextureAlphaMod(r->tex, a);
     SDL_RenderCopyExF(ren, r->tex, &src, &dd, angle, NULL, SDL_FLIP_NONE);
+    fx_draw(r, &dd, angle, a);
 }
 
 uint8_t *video_snapshot(Runner *r, int *w, int *h) {
@@ -254,6 +312,7 @@ void video_shutdown(Runner *r) {
     if (r->sharp_tex) SDL_DestroyTexture(r->sharp_tex);
     r->tex = r->sharp_tex = NULL;
     r->sharp_w = r->sharp_h = r->sharp_k = 0;
+    fx_free(r);
     for (int i = 0; i < 2; i++) { free(r->fbuf[i]); r->fbuf[i] = NULL; }
     r->fbuf_cap = 0;
     if (r->video_lock) SDL_DestroyMutex(r->video_lock);

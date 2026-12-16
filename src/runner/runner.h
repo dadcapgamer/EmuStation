@@ -81,11 +81,16 @@ typedef struct Runner {
     bool back_ready;                 /* the core drew into the back buffer during this core.run() */
     uint32_t frame_seq, uploaded_seq;
     int uploaded_mode;               /* what the last upload filled: 1 tex, 2 sharp_tex (k = sharp_k) */
+    SDL_Texture *fx_rows, *fx_cols;  /* screen effect patterns: one texel row / column per game line */
+    int fx_key[4];                   /* what they were built for: effect, strength, width, height */
     SDL_mutex *video_lock;
     bool av_changed;                 /* the core changed its video size: video_init() on the main thread */
     InputState in_core;              /* the input snapshot the core reads (taken when its frame starts) */
     uint32_t suppress_core;
     uint64_t core_us;                /* time spent inside core.run(), for the tick log */
+    uint64_t core_max_us;            /* the longest single core.run() this second */
+    bool menu_this_sec;              /* the quick menu was open at some point this second */
+    uint32_t null_total;             /* frames the core sent without a picture, ever (monotonic) */
 
     /* timing */
     double fps, display_hz, acc;
@@ -164,7 +169,10 @@ bool emu_threaded(void);
 /* video.c */
 void video_publish(Runner *r);
 /* Frames pushed and callback underruns since the last call, and the current ring fill. */
-void audio_stats(unsigned *pushed, unsigned *underruns, unsigned *fill);
+void audio_stats(unsigned *pushed, unsigned *underruns, unsigned *fill, unsigned *dropped);
+void audio_producer_may_wait(bool on);   /* the core's thread may wait for room rather than drop */
+unsigned audio_pushed_total(void);       /* frames queued since start (monotonic) */
+bool audio_active(void);                 /* sound is playing (not muted, not fast-forwarding) */
 
 /* input.c */
 void input_poll_cb(void);

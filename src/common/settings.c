@@ -16,6 +16,10 @@ static const char *const scale_ids[]  = { "fit", "integer" };
 static const char *const scale_lbl[]  = { "Fit screen", "Integer" };
 static const char *const filter_ids[] = { "sharp", "nearest", "linear" };
 static const char *const filter_lbl[] = { "Sharp bilinear", "Nearest", "Bilinear" };
+static const char *const effect_ids[]  = { "off", "scanlines", "lcd" };
+static const char *const effect_lbl[]  = { "Off", "Scanlines", "LCD grid" };
+static const char *const fxpow_ids[]   = { "light", "medium", "heavy" };
+static const char *const fxpow_lbl[]   = { "Light", "Medium", "Heavy" };
 static const char *const ff_ids[]     = { "2", "3", "4", "8" };
 static const char *const ff_lbl[]     = { "2x", "3x", "4x", "Max" };
 static const char *const sram_ids[]   = { "0", "5", "15", "60" };
@@ -47,6 +51,10 @@ static const OptionDef k_defs[] = {
       OPT_ENUM, ENUM(scale_ids, scale_lbl), 0, 0, 0, 0, true, true },
     { "display.filter", "Display", "Filter", "Sharp bilinear: crisp pixels without shimmering.",
       OPT_ENUM, ENUM(filter_ids, filter_lbl), 0, 0, 0, 0, true, true },
+    { "display.effect", "Display", "Screen effect", "Scanlines: the dark lines between rows on a CRT TV. LCD grid: the gaps between pixels on a handheld's screen.",
+      OPT_ENUM, ENUM(effect_ids, effect_lbl), 0, 0, 0, 0, true, true },
+    { "display.effect_strength", "Display", "Effect strength", NULL,
+      OPT_ENUM, ENUM(fxpow_ids, fxpow_lbl), 1, 0, 0, 0, true, true },
     { "display.show_fps", "Display", "Show FPS", "Frame rate counter in the corner while playing.",
       OPT_BOOL, NULL, NULL, 0, 0, 0, 1, 1, false, true },
     /* Audio */

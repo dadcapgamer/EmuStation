@@ -110,10 +110,27 @@ void audio_init(double in_rate, double core_fps, double display_hz) {
 }
 #endif
 
+static unsigned g_dropped;   /* frames that didn't fit in the ring (per stats period) */
+static unsigned g_pushed_total;   /* every frame ever queued, for audio_pushed_total() */
+/* The core's own thread may wait for room instead of dropping sound. Gambatte, while a game has
+ * its screen off, emulates a long stretch in one run and hands over all its sound at once: far more
+ * than the ring holds. Dropping it starved the sound and the game seemed to slow right down.
+ * Waiting paces that run to real time instead. Never on the main thread (it draws the UI), and at
+ * most a second per batch, so a stopped audio device can't hang the core. */
+static bool g_may_wait;
+static int g_wait_left_ms;
+void audio_producer_may_wait(bool on) { g_may_wait = on; }
+unsigned audio_pushed_total(void) { return __atomic_load_n(&g_pushed_total, __ATOMIC_RELAXED); }
+bool audio_active(void) { return g_dev && !g_muted && !g_run.ff && !g_run.ff_hold; }
 static void push(int16_t l, int16_t r) {
     unsigned next = (g_wr + 1) & (RING_FRAMES - 1);
-    if (next == __atomic_load_n(&g_rd, __ATOMIC_ACQUIRE)) return; /* full: drop */
+    while (next == __atomic_load_n(&g_rd, __ATOMIC_ACQUIRE)) {   /* full */
+        if (!g_may_wait || g_wait_left_ms <= 0) { g_dropped++; return; }
+        SDL_Delay(1);
+        g_wait_left_ms--;
+    }
     g_pushed++;
+    __atomic_add_fetch(&g_pushed_total, 1, __ATOMIC_RELAXED);
     g_ring[g_wr * 2] = l;
     g_ring[g_wr * 2 + 1] = r;
     __atomic_store_n(&g_wr, next, __ATOMIC_RELEASE);
@@ -121,6 +138,7 @@ static void push(int16_t l, int16_t r) {
 
 size_t audio_sample_batch(const int16_t *data, size_t frames) {
     if (!g_dev || g_muted || g_run.ff || g_run.ff_hold) return frames;
+    g_wait_left_ms = 1000;
     double fill = (double)ring_fill() / RING_FRAMES;
     double ratio = g_ratio * (1.0 + DRC_MAX * (1.0 - 2.0 * fill * 2.0)); /* target 25% fill */
     double step = 1.0 / ratio;
@@ -181,9 +199,9 @@ bool audio_buffer_status(unsigned *occupancy, bool *underrun_likely) {
     return active;
 }
 
-void audio_stats(unsigned *pushed, unsigned *underruns, unsigned *fill) {
-    *pushed = g_pushed; *underruns = g_underruns; *fill = ring_fill();
-    g_pushed = g_underruns = 0;
+void audio_stats(unsigned *pushed, unsigned *underruns, unsigned *fill, unsigned *dropped) {
+    *pushed = g_pushed; *underruns = g_underruns; *fill = ring_fill(); *dropped = g_dropped;
+    g_pushed = g_underruns = g_dropped = 0;
 }
 
 void audio_shutdown(void) {

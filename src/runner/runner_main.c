@@ -358,6 +358,7 @@ int main(int argc, char **argv) {
         if (r->menu_open) qmenu_update(r);
         else if (input_check_hotkeys(r)) qmenu_open(r);
         if (!r->menu_open) run_frames(r);
+        else r->menu_this_sec = true;
         uint64_t t_update = plat_ticks_us();
 
         /* stats + periodic battery-save flush */
@@ -366,8 +367,12 @@ int main(int argc, char **argv) {
             r->fps_shown = r->frames_this_sec / r->fps_timer;
             /* every 10 s: proves the loop, video and input are alive (see docs: Vita3K lessons) */
             static int tick_n;
-            unsigned pushed, under, fill;
-            audio_stats(&pushed, &under, &fill);
+            unsigned pushed, under, fill, dropped;
+            audio_stats(&pushed, &under, &fill, &dropped);
+            /* any second that lost sound, whenever it happens (the tick below is only every 10 s) */
+            if (dropped || (under > 20 && !r->menu_this_sec && !r->ff))
+                LOG("audio trouble: %u frames dropped (buffer full), %u underruns, %u pushed, %.1f fps, %u empty frames, longest core run %.1f ms",
+                    dropped, under, pushed, r->fps_shown, r->frames_skipped, r->core_max_us / 1000.0);
             if (tick_n++ % 10 == 0)
                 LOG("tick fps=%.1f skipped=%u core=%.1fms/frame slowest=%.1fms main=%.1fms%s held=%04x lx=%d ly=%d menu=%d audio=%u/s under=%u fill=%u",
                     r->fps_shown, r->frames_skipped, r->frames_this_sec ? r->core_us / 1000.0 / r->frames_this_sec : 0.0,
@@ -385,6 +390,8 @@ int main(int argc, char **argv) {
             }
             r->frames_skipped = 0;
             r->core_us = 0;
+            r->core_max_us = 0;
+            r->menu_this_sec = r->menu_open;
             dt_max = 0; work_sum = work_n = 0;
             st_update = st_video = st_ui = st_present = st_begin = 0;
             { extern uint64_t g_qm_time[4]; memset(g_qm_time, 0, sizeof(g_qm_time)); }
