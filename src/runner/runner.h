@@ -82,7 +82,19 @@ typedef struct Runner {
     uint32_t frame_seq, uploaded_seq;
     int uploaded_mode;               /* what the last upload filled: 1 tex, 2 sharp_tex (k = sharp_k) */
     SDL_Texture *fx_rows, *fx_cols;  /* screen effect patterns: one texel row / column per game line */
-    int fx_key[4];                   /* what they were built for: effect, strength, width, height */
+    int fx_key[5];                   /* what they were built for: effect, strength, width, height, screen width */
+    SDL_BlendMode fx_blend;          /* how they combine with the game: darken (blend) or multiply (mod) */
+    float fx_boost;                  /* how much brighter the game is drawn under a multiplied pattern */
+    /* LCD ghosting: the previous frame stays in a second texture and is drawn faintly over the new one */
+    SDL_Texture *tex_prev, *sharp_prev;
+    int sharp_prev_w, sharp_prev_h;
+    bool prev_ready;                 /* the *_prev texture holds the frame before, in the same mode and size */
+    int prev_w, prev_h;              /* the size of the frame last uploaded */
+    /* Colour (video.c): lookup tables applied to each frame as it uploads */
+    int lut_mode;                    /* what they were built for: 0 none, 1 GBA screen, 2-7 tints (settings.c order) */
+    uint16_t *lut565;                /* 65536 entries, RGB565 in, RGB565 out */
+    uint16_t *lut_mix;               /* 3 x 3 x 256: each input channel's share of each output channel */
+    uint8_t *lut_enc;                /* 3 x 4096: summed share to the output channel's 0-255 value */
     SDL_mutex *video_lock;
     bool av_changed;                 /* the core changed its video size: video_init() on the main thread */
     InputState in_core;              /* the input snapshot the core reads (taken when its frame starts) */

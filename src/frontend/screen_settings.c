@@ -20,7 +20,7 @@ enum { ST_OPT_BASE = 1000, ST_CORE_BASE = 500, ST_VERSION = 1, ST_DATA, ST_CORES
 static AsIcon icon_for(const char *key) {
     static const struct { const char *k; AsIcon f; } map[] = {
         { "display.aspect", as_icon_display }, { "display.scale", as_icon_grid }, { "display.filter", as_icon_image },
-        { "display.effect", as_icon_list }, { "display.effect_strength", as_icon_sun },
+        { "display.effect", as_icon_list }, { "display.effect_strength", as_icon_sun }, { "display.colour", as_icon_image }, { "display.ghosting", as_icon_moon },
         { "display.show_fps", as_icon_info }, { "audio.enabled", as_icon_volume }, { "audio.volume", as_icon_volume },
         { "emu.autosave", as_icon_download }, { "emu.autoload", as_icon_play }, { "emu.sram_interval", as_icon_clock },
         { "emu.ff_speed", as_icon_next }, { "emu.cpu_clock", as_icon_refresh }, { "input.analog_dpad", as_icon_gamepad },
