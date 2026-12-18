@@ -28,12 +28,16 @@ Each core's licence text ships in the VPK as `licenses/<core>.txt`.
 | Snes9x 2010 | SNES | Snes9x licence (non-commercial) | [snes9x2010](https://github.com/libretro/snes9x2010) `82904a9` |
 | Supafaust | SNES | GPL v2 | [supafaust](https://github.com/Rinnegatamante/supafaust) `565a5a3` |
 | Gambatte | Game Boy, Game Boy Color | GPL v2 | [gambatte-libretro](https://github.com/libretro/gambatte-libretro) `b14881d` |
-| gpSP | Game Boy Advance | GPL v2 | [gpsp](https://github.com/libretro/gpsp) `5819380` |
+| gpSP | Game Boy Advance | GPL v2 | [gpsp](https://github.com/libretro/gpsp) `5819380`, with EmuStation's patches (below) |
 | VBA Next | Game Boy Advance | GPL v2 | [vba-next](https://github.com/libretro/vba-next) `3368846` |
 | Genesis Plus GX | Mega Drive, Master System, Game Gear | Genesis Plus GX licence (non-commercial) | [Genesis-Plus-GX](https://github.com/libretro/Genesis-Plus-GX) `51348f6` |
 | PicoDrive | Mega Drive, Master System | PicoDrive licence (non-commercial) | [picodrive](https://github.com/libretro/picodrive) `1890c29` |
 
-The full commit hashes are in `cores/cores.cmake`. Optional cores (Beetle PCE Fast, RACE, Beetle
+The full commit hashes are in `cores/cores.cmake`.
+
+gpSP is modified: EmuStation applies the patches in `cores/patches/gpsp/` (in name order, by
+`tools/apply_core_patches.sh`) before building it. They change how its recompiler handles games that
+rewrite their own code in RAM, and stay under gpSP's licence (GPL v2). Optional cores (Beetle PCE Fast, RACE, Beetle
 WonderSwan, Stella 2014) aren't in the default build; if you add them, their licences ship the
 same way.
 
