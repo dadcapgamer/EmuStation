@@ -12,6 +12,11 @@
  * columns, stretched over the game image so they follow its lines at any size, rotation included.
  * Scanlines and LCD grid darken with black; LCD3x and CRT multiply the picture by coloured
  * stripes, with the game drawn a second time (added) underneath to win back the brightness.
+ * Both CRTs add a glow: a tiny, blurred copy of the frame made on the CPU (bright parts only) and
+ * added over the picture, so highlights bloom into the scanline gaps.
+ * CRT (TV) draws everything (game and patterns) as a grid of triangles bowed outward, so the
+ * picture bulges like a tube, with rounded, darker corners; its mask is a 2D slot mask and the
+ * game is drawn twice, half a pixel apart, to soften it side to side.
  * Colour (GBA screen, or a tint by brightness) is a lookup table applied to each frame as it uploads.
  * LCD ghosting keeps the previous frame in a second texture and draws it faintly over the new one.
  * All of it is plain SDL drawing: no GPU programs of our own.
@@ -321,6 +326,94 @@ static uint32_t crt_row(int i, const float *k) {
     return fx_rgb(v, v, v);
 }
 
+/* CRT (TV): a slot mask, one texel per screen pixel: red, green and blue columns (m: how much of
+ * the other two each lets through) in cells broken by a darker row every 4, alternate cells offset. */
+static SDL_Texture *slot_mask(int w, int h, float m, float gap) {
+    if (w < 1 || h < 1 || w > 4096 || h > 4096) return NULL;
+    uint32_t *px = malloc((size_t)w * h * 4);
+    if (!px) return NULL;
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            int c = x % 3, g = (((y + ((x / 3) & 1) * 2) & 3) == 3);
+            float v = g ? gap : 1.f;
+            px[y * w + x] = fx_rgb((c == 0 ? 1.f : m) * v, (c == 1 ? 1.f : m) * v, (c == 2 ? 1.f : m) * v);
+        }
+    SDL_Texture *t = SDL_CreateTexture(as_gfx_renderer(), SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, w, h);
+    if (t) {
+        SDL_UpdateTexture(t, NULL, px, w * 4);
+        SDL_SetTextureBlendMode(t, SDL_BLENDMODE_MOD);
+        SDL_SetTextureScaleMode(t, SDL_ScaleModeNearest);
+    }
+    free(px);
+    return t;
+}
+
+/* CRT glow: the frame shrunk at least 4 times (box average of every other pixel), through the
+ * colour tables, blurred, then squared so only the bright parts glow. Main thread, lock held. */
+#define GLOW_MAX 256
+static int g_glow[GLOW_MAX * GLOW_MAX * 3], g_glow_t[GLOW_MAX * GLOW_MAX * 3];
+static uint32_t g_glow_px[GLOW_MAX * GLOW_MAX];
+
+static void glow_fill(Runner *r, const uint8_t *src, int fw, int fh) {
+    int q = MAX(4, MAX((fw + GLOW_MAX - 1) / GLOW_MAX, (fh + GLOW_MAX - 1) / GLOW_MAX));
+    int gw = (fw + q - 1) / q, gh = (fh + q - 1) / q;
+    bool x8 = r->fmt == RETRO_PIXEL_FORMAT_XRGB8888;
+    memset(g_glow, 0, (size_t)gw * gh * 3 * sizeof(int));
+    memset(g_glow_t, 0, (size_t)gw * gh * sizeof(int));   /* sample counts, first gw*gh entries */
+    for (int y = 0; y < fh; y += 2) {
+        const uint8_t *row = src + (size_t)y * fw * (x8 ? 4 : 2);
+        int *o = g_glow + (y / q) * gw * 3, *n = g_glow_t + (y / q) * gw;
+        for (int x = 0; x < fw; x += 2) {
+            int R, G, B;
+            if (x8) { uint32_t p = ((const uint32_t *)row)[x]; R = (p >> 16) & 255; G = (p >> 8) & 255; B = p & 255; }
+            else { uint16_t p = ((const uint16_t *)row)[x]; R = ((p >> 11) & 31) << 3; G = ((p >> 5) & 63) << 2; B = (p & 31) << 3; }
+            int c = x / q;
+            o[c * 3] += R; o[c * 3 + 1] += G; o[c * 3 + 2] += B; n[c]++;
+        }
+    }
+    for (int i = 0; i < gw * gh; i++) {
+        int k = MAX(g_glow_t[i], 1), R = g_glow[i * 3] / k, G = g_glow[i * 3 + 1] / k, B = g_glow[i * 3 + 2] / k;
+        if (r->lut_mode) { uint32_t c = colour_px(r, R, G, B); R = (c >> 16) & 255; G = (c >> 8) & 255; B = c & 255; }
+        g_glow[i * 3] = R; g_glow[i * 3 + 1] = G; g_glow[i * 3 + 2] = B;
+    }
+    /* [1 2 1] blur across, then down (into g_glow_t, then back) */
+    for (int y = 0; y < gh; y++)
+        for (int x = 0; x < gw; x++)
+            for (int c = 0; c < 3; c++) {
+                int *rw = g_glow + y * gw * 3;
+                int l = rw[MAX(x - 1, 0) * 3 + c], m = rw[x * 3 + c], rr = rw[MIN(x + 1, gw - 1) * 3 + c];
+                g_glow_t[(y * gw + x) * 3 + c] = (l + 2 * m + rr) >> 2;
+            }
+    for (int y = 0; y < gh; y++)
+        for (int x = 0; x < gw; x++) {
+            int v[3];
+            for (int c = 0; c < 3; c++) {
+                int u = g_glow_t[(MAX(y - 1, 0) * gw + x) * 3 + c], m = g_glow_t[(y * gw + x) * 3 + c],
+                    d = g_glow_t[(MIN(y + 1, gh - 1) * gw + x) * 3 + c];
+                int b = (u + 2 * m + d) >> 2;
+                v[c] = b * b / 255;
+            }
+            g_glow_px[y * gw + x] = 0xFF000000u | (uint32_t)v[0] << 16 | (uint32_t)v[1] << 8 | (uint32_t)v[2];
+        }
+    if (!r->glow_tex || r->glow_w != gw || r->glow_h != gh) {
+        if (r->glow_tex) SDL_DestroyTexture(r->glow_tex);
+        r->glow_tex = SDL_CreateTexture(as_gfx_renderer(), SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, gw, gh);
+        r->glow_w = gw; r->glow_h = gh;
+        if (!r->glow_tex) { r->glow_ok = false; return; }
+        SDL_SetTextureScaleMode(r->glow_tex, SDL_ScaleModeLinear);
+    }
+    SDL_UpdateTexture(r->glow_tex, NULL, g_glow_px, gw * 4);
+    r->glow_seq = r->frame_seq;
+    r->glow_ok = true;
+}
+
+static void glow_free(Runner *r) {
+    if (r->glow_tex) SDL_DestroyTexture(r->glow_tex);
+    r->glow_tex = NULL;
+    r->glow_w = r->glow_h = 0;
+    r->glow_ok = false;
+}
+
 static void fx_free(Runner *r) {
     if (r->fx_rows) SDL_DestroyTexture(r->fx_rows);
     if (r->fx_cols) SDL_DestroyTexture(r->fx_cols);
@@ -331,12 +424,13 @@ static void fx_free(Runner *r) {
 
 /* Builds the patterns for the current effect, if it changed. Returns the effect (0 off). */
 static int fx_prepare(Runner *r, const SDL_FRect *dd) {
-    int fx = settings_get("display.effect", r->sys->id);   /* 0 off, 1 scanlines, 2 LCD grid, 3 LCD3x, 4 CRT */
+    int fx = settings_get("display.effect", r->sys->id);   /* 0 off, 1 scanlines, 2 LCD grid, 3 LCD3x, 4 CRT (PVM), 5 CRT (TV) */
     if (!fx || !r->fb_w || !r->fb_h) return 0;
     int pw = settings_get("display.effect_strength", r->sys->id);
     if (pw < 0 || pw > 2) pw = 1;
-    int sw = fx == 4 ? (int)roundf(dd->w) : 0;   /* the CRT grille follows screen pixels */
-    if (r->fx_key[0] != fx || r->fx_key[1] != pw || r->fx_key[2] != r->fb_w || r->fx_key[3] != r->fb_h || r->fx_key[4] != sw) {
+    int sw = fx >= 4 ? (int)roundf(dd->w) : 0, sh = fx == 5 ? (int)roundf(dd->h) : 0;   /* CRT masks follow screen pixels */
+    if (r->fx_key[0] != fx || r->fx_key[1] != pw || r->fx_key[2] != r->fb_w || r->fx_key[3] != r->fb_h || r->fx_key[4] != sw ||
+        r->fx_key[5] != sh) {
         fx_free(r);
         r->fx_blend = fx >= 3 ? SDL_BLENDMODE_MOD : SDL_BLENDMODE_BLEND;
         if (fx <= 2) {
@@ -354,29 +448,110 @@ static int fx_prepare(Runner *r, const SDL_FRect *dd) {
             r->fx_rows = fx_mul(r->fb_h * FX_SUB, true, true, lcd3x_row, &kr);
             float avg = (kc / (kc + 1.f)) * (kr / (kr + 1.f));
             r->fx_boost = (1.f / avg - 1.f) * 0.6f;
-        } else {
+        } else if (fx == 4) {
             static const float mask[3] = { 0.75f, 0.6f, 0.45f }, scan[3] = { 0.35f, 0.5f, 0.65f };
             float km = mask[pw], ks = scan[pw];
             r->fx_cols = fx_mul(sw, false, false, crt_col, &km);
             r->fx_rows = fx_mul(r->fb_h * FX_SUB, true, true, crt_row, &ks);
             float avg = ((1.f + 2.f * km) / 3.f) * (1.f - 0.375f * ks);
-            r->fx_boost = MIN((1.f / avg - 1.f) * 0.8f, 1.f);
+            r->fx_boost = MIN((1.f / avg - 1.f) * 0.7f, 1.f);
+        } else {
+            static const float mask[3] = { 0.8f, 0.65f, 0.5f }, gap[3] = { 0.85f, 0.75f, 0.65f }, scan[3] = { 0.3f, 0.45f, 0.6f };
+            float km = mask[pw], ks = scan[pw];
+            r->fx_cols = slot_mask(sw, sh, km, gap[pw]);
+            r->fx_rows = fx_mul(r->fb_h * FX_SUB, true, true, crt_row, &ks);
+            float avg = ((1.f + 2.f * km) / 3.f) * ((3.f + gap[pw]) / 4.f) * (1.f - 0.375f * ks);
+            r->fx_boost = MIN((1.f / avg - 1.f) * 0.7f, 1.f);
         }
-        r->fx_key[0] = fx; r->fx_key[1] = pw; r->fx_key[2] = r->fb_w; r->fx_key[3] = r->fb_h; r->fx_key[4] = sw;
+        r->fx_key[0] = fx; r->fx_key[1] = pw; r->fx_key[2] = r->fb_w; r->fx_key[3] = r->fb_h; r->fx_key[4] = sw; r->fx_key[5] = sh;
     }
     return fx;
+}
+
+/* CRT (TV): a grid of CURVE_NX x CURVE_NY cells, closer together near the edges. A point s (-1..1
+ * on each axis of the image) goes to s * (1 - k r^2) / (1 - k), r^2 = |s|^2: the middle of each
+ * edge stays put, the corners pull in, so the edges bow outward. Each corner is first rounded off
+ * (the square corner drawn onto a quarter circle). Shade darkens towards the corners. */
+#define CURVE_NX 24
+#define CURVE_NY 18
+#define CURVE_NV ((CURVE_NX + 1) * (CURVE_NY + 1))
+#define CURVE_K 0.07f
+static bool g_curved;   /* this frame draws curved (set by video_draw) */
+
+/* The grid's screen positions, texture spots (0-1) and corner shade, worked out again only when
+ * the game rect or rotation changes; each draw just maps them onto its texture. */
+static struct { SDL_FPoint pos[CURVE_NV]; float u[CURVE_NV], v[CURVE_NV]; uint8_t shade[CURVE_NV];
+                float key[5]; bool ready; } g_mesh;
+
+static void curve_build(const SDL_FRect *dd, double angle) {
+    float key[5] = { dd->x, dd->y, dd->w, dd->h, (float)angle };
+    if (g_mesh.ready && !memcmp(key, g_mesh.key, sizeof(key))) return;
+    memcpy(g_mesh.key, key, sizeof(key));
+    g_mesh.ready = true;
+    float cx = dd->x + dd->w * 0.5f, cy = dd->y + dd->h * 0.5f;
+    float th_r = (float)(angle * M_PI / 180.0), cs = cosf(th_r), sn = sinf(th_r);   /* clockwise, as RenderCopyEx */
+    float hw = dd->w * 0.5f, hh = dd->h * 0.5f, rad = MIN(hw, hh) * 0.09f;
+    for (int j = 0; j <= CURVE_NY; j++)
+        for (int i = 0; i <= CURVE_NX; i++) {
+            float tx = 2.f * i / CURVE_NX - 1.f, ty = 2.f * j / CURVE_NY - 1.f;
+            float sx = 0.5f * tx + 0.5f * sinf(tx * FX_PI * 0.5f), sy = 0.5f * ty + 0.5f * sinf(ty * FX_PI * 0.5f);
+            int n = j * (CURVE_NX + 1) + i;
+            g_mesh.u[n] = (sx + 1.f) * 0.5f; g_mesh.v[n] = (sy + 1.f) * 0.5f;
+            float X = sx * hw, Y = sy * hh, ex = fabsf(X) - (hw - rad), ey = fabsf(Y) - (hh - rad);
+            if (ex > 0.f && ey > 0.f) {   /* in a corner square: onto the quarter circle */
+                float len = sqrtf(ex * ex + ey * ey), m = MAX(ex, ey) / len;
+                X = copysignf(hw - rad + ex * m, X); Y = copysignf(hh - rad + ey * m, Y);
+                sx = X / hw; sy = Y / hh;
+            }
+            float r2 = sx * sx + sy * sy, f = (1.f - CURVE_K * r2) / (1.f - CURVE_K);
+            float x = sx * f * hw, y = sy * f * hh;
+            g_mesh.pos[n].x = cx + x * cs - y * sn;
+            g_mesh.pos[n].y = cy + x * sn + y * cs;
+            g_mesh.shade[n] = (uint8_t)(CLAMP(1.f - 0.1f * r2 - 0.05f * r2 * r2, 0.f, 1.f) * 255.f);
+        }
+}
+
+static void curved_copy(SDL_Texture *t, const SDL_Rect *src, const SDL_FRect *dd, double angle, uint8_t a, bool shade) {
+    static SDL_Vertex v[CURVE_NV];
+    static int idx[CURVE_NX * CURVE_NY * 6];
+    static bool idx_ready;
+    if (!idx_ready) {
+        int n = 0;
+        for (int j = 0; j < CURVE_NY; j++)
+            for (int i = 0; i < CURVE_NX; i++) {
+                int p = j * (CURVE_NX + 1) + i;
+                idx[n++] = p; idx[n++] = p + 1; idx[n++] = p + CURVE_NX + 1;
+                idx[n++] = p + 1; idx[n++] = p + CURVE_NX + 2; idx[n++] = p + CURVE_NX + 1;
+            }
+        idx_ready = true;
+    }
+    curve_build(dd, angle);
+    int tw = 1, th = 1;
+    SDL_QueryTexture(t, NULL, NULL, &tw, &th);
+    float u0 = src ? (float)src->x / tw : 0.f, v0 = src ? (float)src->y / th : 0.f;
+    float du = src ? (float)src->w / tw : 1.f, dv = src ? (float)src->h / th : 1.f;
+    for (int n = 0; n < CURVE_NV; n++) {
+        v[n].position = g_mesh.pos[n];
+        v[n].tex_coord.x = u0 + du * g_mesh.u[n];
+        v[n].tex_coord.y = v0 + dv * g_mesh.v[n];
+        uint8_t c = shade ? g_mesh.shade[n] : 255;
+        v[n].color = (SDL_Color){ c, c, c, a };
+    }
+    SDL_RenderGeometry(as_gfx_renderer(), t, v, CURVE_NV, idx, (int)SDL_arraysize(idx));
+}
+
+/* One textured copy at dd: flat, or curved when this frame is. */
+static void img_copy(SDL_Texture *t, const SDL_Rect *src, const SDL_FRect *dd, double angle, uint8_t a, bool shade) {
+    if (g_curved) { SDL_SetTextureAlphaMod(t, 255); curved_copy(t, src, dd, angle, a, shade); }
+    else { SDL_SetTextureAlphaMod(t, a); SDL_RenderCopyExF(as_gfx_renderer(), t, src, dd, angle, NULL, SDL_FLIP_NONE); }
 }
 
 /* Draws the prepared patterns over the game image (dd and angle as the game was drawn). A
  * multiplied pattern leaves the black around the game black, so it needs no fading. */
 static void fx_draw(Runner *r, const SDL_FRect *dd, double angle, uint8_t a) {
-    SDL_Renderer *ren = as_gfx_renderer();
     SDL_Texture *t[2] = { r->fx_rows, r->fx_cols };
-    for (int i = 0; i < 2; i++) {
-        if (!t[i]) continue;
-        if (r->fx_blend == SDL_BLENDMODE_BLEND) SDL_SetTextureAlphaMod(t[i], a);
-        SDL_RenderCopyExF(ren, t[i], NULL, dd, angle, NULL, SDL_FLIP_NONE);
-    }
+    for (int i = 0; i < 2; i++)
+        if (t[i]) img_copy(t[i], NULL, dd, angle, r->fx_blend == SDL_BLENDMODE_BLEND ? a : 255, false);
 }
 
 static void dest_rect(Runner *r, SDL_FRect *d) {
@@ -438,8 +613,7 @@ static void ghost_free(Runner *r) {
 /* One copy of the game image: tex (with src) at dd, in the given blend mode and alpha. */
 static void game_copy(SDL_Texture *t, const SDL_Rect *src, const SDL_FRect *dd, double angle, SDL_BlendMode bm, uint8_t a) {
     SDL_SetTextureBlendMode(t, bm);
-    SDL_SetTextureAlphaMod(t, a);
-    SDL_RenderCopyExF(as_gfx_renderer(), t, src, dd, angle, NULL, SDL_FLIP_NONE);
+    img_copy(t, src, dd, angle, a, true);
 }
 
 void video_draw(Runner *r, float alpha) {
@@ -449,7 +623,10 @@ void video_draw(Runner *r, float alpha) {
     int filter = settings_get("display.filter", sid); /* 0 sharp, 1 nearest, 2 linear */
     int colour = settings_get("display.colour", sid); /* 0 off, 1 GBA screen, 2-7 tints */
     int ghost = settings_get("display.ghosting", sid); /* 0 off, 1 light, 2 strong */
+    int glow = settings_get("display.effect", sid) >= 4;   /* the CRTs */
+    if (!glow && r->glow_tex) glow_free(r);
     if (colour != r->lut_mode) {
+        r->glow_ok = false;
         colour_build(r, colour);
         r->uploaded_mode = 0;   /* upload the frame again through the new tables */
         r->prev_ready = false;
@@ -481,6 +658,7 @@ void video_draw(Runner *r, float alpha) {
             r->prev_w = fw; r->prev_h = fh;
         }
     }
+    if (glow && fw && fh && (!r->glow_ok || r->glow_seq != r->frame_seq)) glow_fill(r, r->fbuf[f], fw, fh);
     SDL_UnlockMutex(r->video_lock);
     if (!r->uploaded_mode) return;
 
@@ -492,6 +670,7 @@ void video_draw(Runner *r, float alpha) {
         dd.x = d.x + (d.w - dd.w) * 0.5f; dd.y = d.y + (d.h - dd.h) * 0.5f;
     }
     int fx = fx_prepare(r, &dd);
+    g_curved = fx == 5;
     SDL_Texture *cur, *prev;
     SDL_Rect src;
     if (r->uploaded_mode == 2) {
@@ -506,12 +685,26 @@ void video_draw(Runner *r, float alpha) {
         SDL_SetTextureScaleMode(cur, sm);
         if (prev) SDL_SetTextureScaleMode(prev, sm);
     }
-    game_copy(cur, &src, &dd, angle, SDL_BLENDMODE_BLEND, a);
+    if (fx == 5) {   /* TV: two copies half a game pixel apart, blended, soften it side to side */
+        float px = dd.w / (float)MAX(r->fb_w, 1) * 0.25f, th_r = (float)(angle * M_PI / 180.0);
+        SDL_FRect l = dd, rr = dd;
+        l.x -= px * cosf(th_r); l.y -= px * sinf(th_r);
+        rr.x += px * cosf(th_r); rr.y += px * sinf(th_r);
+        game_copy(cur, &src, &l, angle, SDL_BLENDMODE_BLEND, a);
+        game_copy(cur, &src, &rr, angle, SDL_BLENDMODE_BLEND, (uint8_t)(a / 2));
+    } else
+        game_copy(cur, &src, &dd, angle, SDL_BLENDMODE_BLEND, a);
     if (ghost && r->prev_ready && prev)   /* the frame before, faintly over this one */
         game_copy(prev, &src, &dd, angle, SDL_BLENDMODE_BLEND, (uint8_t)(a * (ghost == 2 ? 0.5f : 0.35f)));
     if (fx >= 3 && r->fx_boost > 0.01f)   /* brightness back for the multiplied pattern */
         game_copy(cur, &src, &dd, angle, SDL_BLENDMODE_ADD, (uint8_t)(a * CLAMP(r->fx_boost, 0.f, 1.f)));
     if (fx) fx_draw(r, &dd, angle, a);
+    if (fx >= 4 && r->glow_ok && r->glow_tex) {   /* highlights bloom over the mask and scanlines */
+        static const float gl[2][3] = { { 0.35f, 0.45f, 0.55f }, { 0.45f, 0.55f, 0.65f } };
+        int pw = CLAMP(settings_get("display.effect_strength", sid), 0, 2);
+        SDL_Rect gs = { 0, 0, r->glow_w, r->glow_h };
+        game_copy(r->glow_tex, &gs, &dd, angle, SDL_BLENDMODE_ADD, (uint8_t)(a * gl[fx - 4][pw]));
+    }
 }
 
 uint8_t *video_snapshot(Runner *r, int *w, int *h) {
@@ -550,6 +743,7 @@ void video_shutdown(Runner *r) {
     ghost_free(r);
     colour_free(r);
     fx_free(r);
+    glow_free(r);
     for (int i = 0; i < 2; i++) { free(r->fbuf[i]); r->fbuf[i] = NULL; }
     r->fbuf_cap = 0;
     if (r->video_lock) SDL_DestroyMutex(r->video_lock);

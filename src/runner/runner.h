@@ -82,9 +82,13 @@ typedef struct Runner {
     uint32_t frame_seq, uploaded_seq;
     int uploaded_mode;               /* what the last upload filled: 1 tex, 2 sharp_tex (k = sharp_k) */
     SDL_Texture *fx_rows, *fx_cols;  /* screen effect patterns: one texel row / column per game line */
-    int fx_key[5];                   /* what they were built for: effect, strength, width, height, screen width */
+    int fx_key[6];                   /* what they were built for: effect, strength, width, height, screen width, height */
     SDL_BlendMode fx_blend;          /* how they combine with the game: darken (blend) or multiply (mod) */
     float fx_boost;                  /* how much brighter the game is drawn under a multiplied pattern */
+    SDL_Texture *glow_tex;           /* CRT glow: a tiny blurred copy of the frame, added over it */
+    int glow_w, glow_h;
+    uint32_t glow_seq;               /* the frame it was made from */
+    bool glow_ok;
     /* LCD ghosting: the previous frame stays in a second texture and is drawn faintly over the new one */
     SDL_Texture *tex_prev, *sharp_prev;
     int sharp_prev_w, sharp_prev_h;

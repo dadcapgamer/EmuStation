@@ -374,9 +374,10 @@ int main(int argc, char **argv) {
                 LOG("audio trouble: %u frames dropped (buffer full), %u underruns, %u pushed, %.1f fps, %u empty frames, longest core run %.1f ms",
                     dropped, under, pushed, r->fps_shown, r->frames_skipped, r->core_max_us / 1000.0);
             if (tick_n++ % 10 == 0)
-                LOG("tick fps=%.1f skipped=%u core=%.1fms/frame slowest=%.1fms main=%.1fms%s held=%04x lx=%d ly=%d menu=%d audio=%u/s under=%u fill=%u",
+                LOG("tick fps=%.1f skipped=%u core=%.1fms/frame slowest=%.1fms main=%.1fms%s picture=%.1fms fx=%s held=%04x lx=%d ly=%d menu=%d audio=%u/s under=%u fill=%u",
                     r->fps_shown, r->frames_skipped, r->frames_this_sec ? r->core_us / 1000.0 / r->frames_this_sec : 0.0,
                     dt_max * 1000, work_n ? work_sum / work_n / 1000.0 : 0.0, emu_threaded() ? " (threaded)" : "",
+                    work_n ? st_video / (double)work_n / 1000.0 : 0.0, settings_get_id("display.effect", r->sys->id),
                     (unsigned)r->in.held, r->in.lx, r->in.ly, r->menu_open, pushed, under, fill);
             static int menu_log_n;
             if (r->menu_open && work_n && menu_log_n++ % 5 == 0) {   /* every 5 s while the menu is open */

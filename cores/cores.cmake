@@ -134,6 +134,8 @@ foreach(core ${EMUSTATION_CORES})
     GIT_TAG ${CORE_${core}_TAG}
     GIT_SHALLOW ${shallow}
     SOURCE_DIR ${src}
+    # our own changes to a core, if any: cores/patches/<core>/*.patch (see tools/apply_core_patches.sh)
+    PATCH_COMMAND ${CMAKE_SOURCE_DIR}/tools/apply_core_patches.sh ${CMAKE_SOURCE_DIR}/cores/patches/${core}
     CONFIGURE_COMMAND ""
     BUILD_IN_SOURCE TRUE
     # tools/vita-cc holds stand-ins for arm-vita-eabi-gcc/g++ that append the Vita tuning flags

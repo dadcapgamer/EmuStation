@@ -1,0 +1,128 @@
+diff --git a/arm/arm_stub.S b/arm/arm_stub.S
+index 89693f4..d77af38 100644
+--- a/arm/arm_stub.S
++++ b/arm/arm_stub.S
+@@ -536,27 +536,43 @@ ext_io_store_u##store_type:                                                  ;\
+ ext_store_iwram_u##store_type:                                               ;\
+   save_flags()                                                               ;\
+   mask_addr_##store_type(15)              /* Mask to mirror memory (+align)*/;\
++  add r2, reg_base, #IWRAM_OFF            /* r2 = iwram smc base           */;\
++  load_op r2, [r0, r2]                    /* r2 = SMC sentinel             */;\
++  cmp r2, #0                              /* translated code here?         */;\
+   add r2, reg_base, #(IWRAM_OFF+0x8000)   /* r2 = iwram base               */;\
++  bne 4f                                  /* if so compare before flushing */;\
+   str_op r1, [r0, r2]                     /* store data                    */;\
+-  sub r2, r2, #0x8000                     /* r2 = iwram smc base           */;\
+-  load_op r1, [r0, r2]                    /* r1 = SMC sentinel             */;\
+-  cmp r1, #0                              /* Check value, should be zero   */;\
+-  bne 3f                                  /* if so perform smc write       */;\
+   restore_flags()                                                            ;\
+   add pc, lr, #4                          /* return                        */;\
+                                                                              ;\
+ ext_store_ewram_u##store_type:                                               ;\
+   save_flags()                                                               ;\
+   mask_addr_##store_type(18)              /* Mask to mirror memory (+align)*/;\
++  add r2, reg_base, #(EWRAM_OFF+0x40000)  /* r2 = ewram smc base           */;\
++  load_op r2, [r0, r2]                    /* r2 = SMC sentinel             */;\
++  cmp r2, #0                              /* translated code here?         */;\
+   add r2, reg_base, #EWRAM_OFF            /* r2 = ewram base               */;\
++  bne 4f                                  /* if so compare before flushing */;\
+   str_op r1, [r0, r2]                     /* store data                    */;\
+-  add r2, r2, #0x40000                    /* r2 = ewram smc base           */;\
+-  load_op r1, [r0, r2]                    /* r1 = SMC sentinel             */;\
+-  cmp r1, #0                              /* Check value, should be zero   */;\
+-  bne 3f                                  /* if so perform smc write       */;\
+   restore_flags()                                                            ;\
+   add pc, lr, #4                          /* return                        */;\
+                                                                              ;\
++4: /* store over translated code: flush only if it changed (or an earlier   */;\
++   /* word of the same stm did, see gpsp_smc_pending)                       */;\
++  push {r3}                                                                  ;\
++  load_op r3, [r0, r2]                    /* r3 = old value                */;\
++  str_op r1, [r0, r2]                     /* store data                    */;\
++  load_op r1, [r0, r2]                    /* r1 = new value, same width    */;\
++  cmp r3, r1                                                                 ;\
++  ldr r2, =gpsp_smc_pending                                                  ;\
++  ldr r3, [r2]                                                               ;\
++  orrne r3, r3, #1                        /* changed: flush                */;\
++  cmp r3, #0                                                                 ;\
++  pop {r3}                                                                   ;\
++  bne 3f                                                                     ;\
++  restore_flags()                         /* same code as before: go on    */;\
++  add pc, lr, #4                          /* return                        */;\
++                                                                             ;\
+ ext_store_vram_u##store_type:                                                ;\
+   save_flags()                                                               ;\
+   mask_addr_bus16_##store_type(17)        /* Mask to mirror memory (+align)*/;\
+@@ -577,6 +593,9 @@ ext_store_oam_ram_u##store_type:                                             ;\
+   add pc, lr, #4                          /* return                        */;\
+                                                                              ;\
+ 3: /* Flush RAM cache and "resume" execution via re-compile */               ;\
++  ldr r2, =gpsp_smc_pending                                                  ;\
++  mov r0, #0                                                                 ;\
++  str r0, [r2]                            /* the flush covers pending ones */;\
+   ldr r0, [lr]                            /* load PC                       */;\
+   str r0, [reg_base, #REG_PC]             /* write out PC                  */;\
+   call_c_function(flush_translation_cache_ram)                               ;\
+@@ -668,15 +687,49 @@ ext_io_store_u32_safe:
+ 
+ ext_store_iwram_u32_safe:
+   mask_addr_8(15)                         @ Mask to mirror memory (no need to align!)
+-  add r2, reg_base, #(IWRAM_OFF+0x8000)   @ r2 = iwram base
++  save_flags()
++  add r2, reg_base, #IWRAM_OFF          @ r2 = smc base
++  ldr r2, [r0, r2]                        @ r2 = SMC sentinel
++  cmp r2, #0
++  add r2, reg_base, #(IWRAM_OFF+0x8000)  @ r2 = iwram base
++  bne 1f
+   str r1, [r0, r2]                        @ store data
++  restore_flags()
+   bx lr                                   @ Return
++1:push {r3}                               @ over translated code: note a change
++  ldr r3, [r0, r2]
++  str r1, [r0, r2]
++  cmp r3, r1
++  ldrne r2, =gpsp_smc_pending
++  movne r3, #1
++  strne r3, [r2]
++  pop {r3}
++  restore_flags()
++  bx lr
+ 
+ ext_store_ewram_u32_safe:
+   mask_addr_8(18)                         @ Mask to mirror memory (no need to align!)
+-  add r2, reg_base, #EWRAM_OFF            @ r2 = ewram base
++  save_flags()
++  add r2, reg_base, #(EWRAM_OFF+0x40000)          @ r2 = smc base
++  ldr r2, [r0, r2]                        @ r2 = SMC sentinel
++  cmp r2, #0
++  add r2, reg_base, #EWRAM_OFF  @ r2 = ewram base
++  bne 1f
+   str r1, [r0, r2]                        @ store data
++  restore_flags()
+   bx lr                                   @ Return
++1:push {r3}                               @ over translated code: note a change
++  ldr r3, [r0, r2]
++  str r1, [r0, r2]
++  cmp r3, r1
++  ldrne r2, =gpsp_smc_pending
++  movne r3, #1
++  strne r3, [r2]
++  pop {r3}
++  restore_flags()
++  bx lr
++
++.ltorg
+ 
+ ext_store_vram_u32_safe:
+   mask_addr_8(17)                         @ Mask to mirror memory (no need to align!)
+@@ -990,3 +1043,9 @@ defsymbl(ram_translation_cache)
+   .section .note.GNU-stack,"",%progbits
+ #endif
+ 
++
++@ EmuStation: a stm wrote changed values over translated RAM code before its last word
++.data
++.align 2
++.global gpsp_smc_pending
++gpsp_smc_pending: .word 0

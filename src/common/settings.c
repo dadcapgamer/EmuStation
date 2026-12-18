@@ -16,8 +16,8 @@ static const char *const scale_ids[]  = { "fit", "integer" };
 static const char *const scale_lbl[]  = { "Fit screen", "Integer" };
 static const char *const filter_ids[] = { "sharp", "nearest", "linear" };
 static const char *const filter_lbl[] = { "Sharp bilinear", "Nearest", "Bilinear" };
-static const char *const effect_ids[]  = { "off", "scanlines", "lcd", "lcd3x", "crt" };
-static const char *const effect_lbl[]  = { "Off", "Scanlines", "LCD grid", "LCD3x", "CRT" };
+static const char *const effect_ids[]  = { "off", "scanlines", "lcd", "lcd3x", "crt", "crt_curved" };
+static const char *const effect_lbl[]  = { "Off", "Scanlines", "LCD grid", "LCD3x", "CRT (PVM)", "CRT (TV)" };
 static const char *const colour_ids[]  = { "off", "gba", "dmg", "pocket", "light", "red", "sepia", "grey" };
 static const char *const colour_lbl[]  = { "Off", "GBA screen", "Game Boy green", "Game Boy Pocket", "Game Boy Light", "Red on black", "Sepia", "Greyscale" };
 static const char *const ghost_ids[]   = { "off", "light", "strong" };
@@ -55,7 +55,7 @@ static const OptionDef k_defs[] = {
       OPT_ENUM, ENUM(scale_ids, scale_lbl), 0, 0, 0, 0, true, true },
     { "display.filter", "Display", "Filter", "Sharp bilinear: crisp pixels without shimmering.",
       OPT_ENUM, ENUM(filter_ids, filter_lbl), 0, 0, 0, 0, true, true },
-    { "display.effect", "Display", "Screen effect", "Scanlines: the dark lines between rows on a CRT TV. LCD grid: the gaps between pixels on a handheld's screen. LCD3x: a handheld's red, green and blue stripes. CRT: scanlines over a TV's colour mask.",
+    { "display.effect", "Display", "Screen effect", "Scanlines: the dark lines between rows on a CRT TV. LCD grid: the gaps between pixels on a handheld's screen. LCD3x: a handheld's red, green and blue stripes. CRT (PVM): a sharp studio monitor, flat, with a stripe colour mask and glowing highlights. CRT (TV): a home TV, with a curved tube, rounded corners, a slot colour mask and softer pixels.",
       OPT_ENUM, ENUM(effect_ids, effect_lbl), 0, 0, 0, 0, true, true },
     { "display.effect_strength", "Display", "Effect strength", NULL,
       OPT_ENUM, ENUM(fxpow_ids, fxpow_lbl), 1, 0, 0, 0, true, true },
