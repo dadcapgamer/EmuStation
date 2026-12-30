@@ -9,6 +9,7 @@
 #include <psp2/apputil.h>
 #include <psp2/ctrl.h>
 #include <psp2/kernel/processmgr.h>
+#include <psp2/kernel/sysmem.h>
 #include <psp2/power.h>
 #include <psp2/rtc.h>
 #include <psp2/system_param.h>
@@ -23,7 +24,7 @@ unsigned int sceLibcHeapSize = 4 * 1024 * 1024;
 
 static bool g_confirm_cross = true;
 static uint32_t g_prev;
-static SceTouchPanelInfo g_front_info, g_rear_info;
+static SceTouchPanelInfo g_front_info;
 
 bool plat_init(Platform *p, const char *title) {
     SceAppUtilInitParam init = {0};
@@ -35,9 +36,7 @@ bool plat_init(Platform *p, const char *title) {
 
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG_WIDE);
     sceTouchSetSamplingState(SCE_TOUCH_PORT_FRONT, SCE_TOUCH_SAMPLING_STATE_START);
-    sceTouchSetSamplingState(SCE_TOUCH_PORT_BACK, SCE_TOUCH_SAMPLING_STATE_START);
     sceTouchGetPanelInfo(SCE_TOUCH_PORT_FRONT, &g_front_info);
-    sceTouchGetPanelInfo(SCE_TOUCH_PORT_BACK, &g_rear_info);
 
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO) != 0) { LOG("SDL_Init: %s", SDL_GetError()); return false; }
     p->window = SDL_CreateWindow(title, 0, 0, SCREEN_W, SCREEN_H, 0);
@@ -52,14 +51,14 @@ void plat_shutdown(Platform *p) {
     SDL_Quit();
 }
 
-static void read_touch(SceUInt32 port, const SceTouchPanelInfo *info, Touch *t) {
+static void read_touch(const SceTouchPanelInfo *info, Touch *t) {
     SceTouchData d;
-    if (sceTouchPeek(port, &d, 1) < 1 || d.reportNum < 1) { t->down = false; return; }
-    /* Panel info can come back empty (seen in Vita3K); fall back to the known panel sizes:
-     * front 1920x1088, rear 1920x890 (touch units are half-pixels on a 960x544 screen). */
+    if (sceTouchPeek(SCE_TOUCH_PORT_FRONT, &d, 1) < 1 || d.reportNum < 1) { t->down = false; return; }
+    /* Panel info can come back empty (seen in Vita3K); fall back to the known panel size:
+     * 1920x1088 (touch units are half-pixels on a 960x544 screen). */
     int x0 = info->minAaX, y0 = info->minAaY;
     int w = info->maxAaX - info->minAaX, h = info->maxAaY - info->minAaY;
-    if (w <= 0 || h <= 0) { x0 = 0; y0 = 0; w = 1920; h = port == SCE_TOUCH_PORT_FRONT ? 1088 : 890; }
+    if (w <= 0 || h <= 0) { x0 = 0; y0 = 0; w = 1920; h = 1088; }
     t->down = true;
     t->x = (d.report[0].x - x0) * SCREEN_W / w;
     t->y = (d.report[0].y - y0) * SCREEN_H / h;
@@ -114,8 +113,7 @@ void plat_poll(InputState *in) {
     g_prev = h;
 
     bool was = in->front.down;
-    read_touch(SCE_TOUCH_PORT_FRONT, &g_front_info, &in->front);
-    read_touch(SCE_TOUCH_PORT_BACK, &g_rear_info, &in->rear);
+    read_touch(&g_front_info, &in->front);
     in->front_tapped = in->front.down && !was;
 }
 
@@ -140,4 +138,5 @@ void plat_set_cpu_clock(int mhz) {
 }
 
 uint64_t plat_ticks_us(void) { return sceKernelGetProcessTimeWide(); }
+bool plat_has_touchscreen(void) { return !sceKernelIsPSVitaTV(); }
 #endif

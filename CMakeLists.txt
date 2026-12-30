@@ -41,7 +41,7 @@ set(ASTRO_GALLERY OFF CACHE BOOL "" FORCE)
 set(ASTRO_DIR ${CMAKE_SOURCE_DIR}/../astro CACHE PATH "Astro checkout")
 set(RUNNER_SRC
   src/runner/runner_main.c src/runner/core.c src/runner/video.c src/runner/audio.c
-  src/runner/input.c src/runner/states.c src/runner/quickmenu.c src/runner/vita_compat.c src/runner/vfs.c src/runner/emu_thread.c ${SHARED_SRC})
+  src/runner/input.c src/runner/states.c src/runner/quickmenu.c src/runner/vita_compat.c src/runner/vfs.c src/runner/emu_thread.c src/runner/rewind.c ${SHARED_SRC})
 
 include_directories(third_party/libretro third_party/stb)
 add_subdirectory(${ASTRO_DIR} astro)

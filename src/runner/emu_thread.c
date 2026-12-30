@@ -57,14 +57,16 @@ static bool run_one(Runner *r) {
 
 /* A due frame: one run, then any empty catch-ups straight after it rather than one per screen
  * refresh, which stalled the game and its sound for as long as the catching up took. */
-static void run_due(Runner *r) {
+static uint64_t run_due(Runner *r) {
     uint64_t t0 = plat_ticks_us();
     bool empty = run_one(r);
     for (int i = 0; empty && i < 240; i++) { empty = run_one(r); r->frames_this_sec--; }
     uint64_t dt = plat_ticks_us() - t0;
     r->core_us += dt;
     if (dt > r->core_max_us) r->core_max_us = dt;
+    return dt;
 }
+void emu_run_frame(Runner *r) { run_due(r); }
 
 static void thread_main(void) {
     Runner *r = &g_run;
@@ -78,8 +80,10 @@ static void thread_main(void) {
         r->suppress_core = g_suppress_next;
         SDL_UnlockMutex(g_lock);
         audio_producer_may_wait(true);   /* while this thread runs the core, it alone produces sound */
-        run_due(r);
+        uint64_t waited = audio_waited_us(), took = run_due(r);
+        waited = audio_waited_us() - waited;
         audio_producer_may_wait(false);
+        rewind_tick(r, took > waited ? took - waited : 0);
         SDL_LockMutex(g_lock);
         g_busy = false;
         SDL_CondBroadcast(g_idle);
@@ -138,7 +142,7 @@ void emu_thread_frames(Runner *r, int n) {
         r->in_core = r->in;
         r->in_core.held |= r->tap;
         r->suppress_core = r->suppress | r->hold_back;
-        for (int i = 0; i < n; i++) run_due(r);
+        for (int i = 0; i < n; i++) rewind_tick(r, run_due(r));
         return;
     }
     SDL_LockMutex(g_lock);

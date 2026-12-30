@@ -95,8 +95,6 @@ void plat_poll(InputState *in) {
     in->front.down = (mb & SDL_BUTTON_LMASK) != 0;
     in->front.x = mx; in->front.y = my;
     in->front_tapped = in->front.down && !was_down;
-    in->rear.down = (mb & SDL_BUTTON_RMASK) != 0; /* right mouse button = rear touch */
-    in->rear.x = mx; in->rear.y = my;
 }
 
 bool plat_system_confirm_is_cross(void) { return true; }
@@ -112,6 +110,8 @@ void plat_local_time(int *h, int *m) {
     *h = lt->tm_hour; *m = lt->tm_min;
 }
 void plat_set_cpu_clock(int mhz) { (void)mhz; }
+bool plat_has_touchscreen(void) { return !getenv("EMUSTATION_NO_TOUCH"); }   /* set it to see the menus as on PS TV */
+
 uint64_t plat_ticks_us(void) {
     return SDL_GetPerformanceCounter() * 1000000ull / SDL_GetPerformanceFrequency();
 }

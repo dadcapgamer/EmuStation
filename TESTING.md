@@ -34,7 +34,18 @@ For each: the game starts, picture and sound are right, it runs at full speed, a
       underneath isn't paused by the Start/Select of the combo, and Start alone still pauses it.
 - [ ] Battery saves survive quitting and relaunching.
 - [ ] Exit to the menu, then Resume puts you back where you were.
-- [ ] Holding the rear touchpad fast-forwards.
+- [ ] Touching the rear touchpad does nothing, in games and in the menus.
+- [ ] Double-tapping the left side rewinds, the right side fast-forwards; Cross, the same double tap
+      or a tap on the label in the corner stops it, and the game doesn't get that press of Cross.
+      Sound is silent meanwhile and comes back clean. A tap in the top-right corner still opens the menu.
+- [ ] Rewind speed and Fast-forward speed (quick menu → Speed, and Settings → Fast-forward & rewind)
+      apply to the next rewind or fast-forward, and the label in the corner shows the speed.
+- [ ] Settings → Fast-forward & rewind → Double-tap shortcuts and Rewind history switch them off for
+      every system. The quick menu has only the speeds.
+- [ ] PS TV: the quick menu has Fast-forward, which leaves Cross to the game, and Rewind, which shows
+      how far back you can go.
+- [ ] Games run at full speed with Rewind history on: compare `fps=` in log.txt with it off, and
+      note the `rewind:` lines (save time, history) per emulator.
 - [ ] Display options (scaling, sharp pixels) change the picture.
 
 ## Menus

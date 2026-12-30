@@ -25,7 +25,9 @@ static const char *const ghost_lbl[]   = { "Off", "Light", "Strong" };
 static const char *const fxpow_ids[]   = { "light", "medium", "heavy" };
 static const char *const fxpow_lbl[]   = { "Light", "Medium", "Heavy" };
 static const char *const ff_ids[]     = { "2", "3", "4", "8" };
-static const char *const ff_lbl[]     = { "2x", "3x", "4x", "Max" };
+static const char *const ff_lbl[]     = { "2x", "3x", "4x", "8x" };
+static const char *const rw_ids[]     = { "1", "2", "3", "4", "8" };
+static const char *const rw_lbl[]     = { "1x", "2x", "3x", "4x", "8x" };
 static const char *const sram_ids[]   = { "0", "5", "15", "60" };
 static const char *const sram_lbl[]   = { "On exit only", "Every 5 s", "Every 15 s", "Every minute" };
 static const char *const clock_ids[]  = { "333", "444", "500" };
@@ -44,8 +46,6 @@ static const char *const sort_ids[]   = { "name", "recent", "playtime" };
 static const char *const sort_lbl[]   = { "Name", "Recently played", "Most played" };
 static const char *const fskip_ids[]  = { "auto", "off" };
 static const char *const fskip_lbl[]  = { "Auto", "Off" };
-static const char *const rear_ids[]   = { "off", "ff", "menu" };
-static const char *const rear_lbl[]   = { "Off", "Hold to fast-forward", "Open quick menu" };
 
 static const OptionDef k_defs[] = {
     /* Display */
@@ -77,8 +77,12 @@ static const OptionDef k_defs[] = {
       OPT_ENUM, ENUM(sram_ids, sram_lbl), 1, 0, 0, 0, false, false },
     { "emu.frameskip", "Emulation", "Frame skip", "Auto: when a game can't keep up (Super FX games like Yoshi's Island), the emulator skips drawing some frames so the game and its sound stay at full speed. Off: every frame is drawn, and heavy games slow down.",
       OPT_ENUM, ENUM(fskip_ids, fskip_lbl), 0, 0, 0, 0, true, true },
-    { "emu.ff_speed", "Emulation", "Fast-forward speed", NULL,
+    { "emu.ff_speed", "Emulation", "Fast-forward speed", "How many times faster than normal play. Heavy games may not reach the higher speeds.",
       OPT_ENUM, ENUM(ff_ids, ff_lbl), 1, 0, 0, 0, false, true },
+    { "emu.rewind_speed", "Emulation", "Rewind speed", "How many times faster than normal play. Faster covers more ground, slower makes it easier to stop at the right moment.",
+      OPT_ENUM, ENUM(rw_ids, rw_lbl), 1, 0, 0, 0, false, true },
+    { "emu.rewind", "Emulation", "Rewind history", "Keeps the last minutes of play in memory, so you can go back. Double-tap the left side of the screen to rewind, then press Cross to play on from there. In games that need the Vita's full speed it steps back more coarsely, or not at all.",
+      OPT_BOOL, NULL, NULL, 0, 1, 0, 1, 1, false, false },
     { "emu.cpu_clock", "Emulation", "CPU clock", "Higher clocks help demanding cores at some battery cost.",
       OPT_ENUM, ENUM(clock_ids, clock_lbl), 1, 0, 0, 0, true, false },
     /* Controls */
@@ -88,8 +92,8 @@ static const OptionDef k_defs[] = {
       OPT_BOOL, NULL, NULL, 0, 0, 0, 1, 1, true, true },
     { "input.menu_combo", "Controls", "Quick menu shortcut", "Opens the menu while you play. A tap in the top-right corner always works too.",
       OPT_ENUM, ENUM(menu_ids, menu_lbl), 0, 0, 0, 0, false, false },
-    { "input.rear_touch", "Controls", "Rear touchpad", "Off by default, so fingers resting on the back of the Vita do nothing.",
-      OPT_ENUM, ENUM(rear_ids, rear_lbl), 0, 0, 0, 0, false, false },
+    { "input.double_tap", "Controls", "Double-tap shortcuts", "While you play, double-tap the left side of the touchscreen to rewind or the right side to fast-forward. Cross stops either one. Turning this off turns off both rewind and fast-forward.",
+      OPT_BOOL, NULL, NULL, 0, 1, 0, 1, 1, false, false },
     /* Interface */
     { "ui.theme", "Interface", "Theme", NULL, OPT_THEME, NULL, NULL, 0, 0, 0, 0, 0, false, false },
     { "ui.accent", "Interface", "Accent", "The colour of focus, buttons and highlights.",
@@ -129,6 +133,9 @@ void settings_load(void) {
     /* the PS button shortcut was withdrawn: back to the default, written on the next save */
     const char *combo = ini_get(&g_ini, "input.menu_combo", NULL);
     if (combo && !strcmp(combo, "ps")) settings_set("input.menu_combo", NULL, settings_find("input.menu_combo")->def);
+    /* Rewind history was per system in test builds: one setting for all now, so the old values go */
+    for (int i = 0; i < system_count(); i++)
+        if (settings_has_override("emu.rewind", system_get(i)->id)) settings_clear_override("emu.rewind", system_get(i)->id);
 }
 
 void settings_save(void) {

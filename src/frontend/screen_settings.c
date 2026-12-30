@@ -24,7 +24,8 @@ static AsIcon icon_for(const char *key) {
         { "display.show_fps", as_icon_info }, { "audio.enabled", as_icon_volume }, { "audio.volume", as_icon_volume },
         { "emu.autosave", as_icon_download }, { "emu.autoload", as_icon_play }, { "emu.sram_interval", as_icon_clock },
         { "emu.ff_speed", as_icon_next }, { "emu.cpu_clock", as_icon_refresh }, { "input.analog_dpad", as_icon_gamepad },
-        { "input.swap_ab", as_icon_gamepad }, { "input.menu_combo", as_icon_more }, { "input.rear_touch", as_icon_gamepad },
+        { "input.swap_ab", as_icon_gamepad }, { "input.menu_combo", as_icon_more },
+        { "input.double_tap", as_icon_next }, { "emu.rewind", as_icon_prev }, { "emu.rewind_speed", as_icon_prev },
         { "ui.theme", as_icon_moon }, { "ui.accent", as_icon_sun }, { "ui.confirm", as_icon_check }, { "ui.sort", as_icon_list },
         { "ui.show_empty", as_icon_folder }, { "ui.animations", as_icon_refresh }, { "ui.clock_24h", as_icon_clock },
     };
@@ -32,14 +33,16 @@ static AsIcon icon_for(const char *key) {
     return as_icon_gear;
 }
 
-/* The home Settings tab holds only app-wide options. Picture, sound, speed and CPU options belong
- * to a system or a game: they live in each system's settings (Systems tab, then Triangle) and in
- * the in-game quick menu. A leading "#" starts a group; "@roms" is the ROM folder rows. */
+/* The home Settings tab holds only app-wide options. Picture, sound, frame skip and CPU options
+ * belong to a system or a game: they live in each system's settings (Systems tab, then Triangle) and
+ * in the in-game quick menu. Fast-forward and rewind are switched on
+ * and off only here, and are the same for every system. A leading "#" starts a group; "@roms" is the ROM folder rows. */
 static const char *const k_home[] = {
     "#Appearance", "ui.theme", "ui.accent", "ui.animations", "ui.clock_24h",
     "#Library",    "@roms", "ui.sort", "ui.show_empty",
-    "#Controls",   "ui.confirm", "input.swap_ab", "input.analog_dpad", "input.menu_combo", "input.rear_touch",
+    "#Controls",   "ui.confirm", "input.swap_ab", "input.analog_dpad", "input.menu_combo",
     "#Saving",     "emu.autoload", "emu.autosave", "emu.sram_interval",
+    "#Fast-forward & rewind", "input.double_tap", "emu.rewind", "emu.ff_speed", "emu.rewind_speed",
 };
 
 static int def_index(const char *key) {

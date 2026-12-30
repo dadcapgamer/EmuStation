@@ -43,7 +43,9 @@ void audio_prime(void) { if (g_dev && !g_muted) prime(); g_settle = 30; }
  * of a game are slow (39 ms on the Vita), and each one drained the ring below the level where
  * frame-skipping cores skip, so PicoDrive skipped nearly every frame for two seconds after a
  * resume. After that, a core that really can't keep up skips frames as intended. */
-void audio_settle(void) { if (g_settle > 0) { g_settle--; if (g_dev && !g_muted && !g_run.ff && !g_run.ff_hold) prime(); } }
+void audio_settle(void) { if (g_settle > 0) { g_settle--; if (g_dev && !g_muted && !g_run.ff) prime(); } }
+
+void audio_resume(void) { g_settle = 30; }
 
 static void callback(void *ud, Uint8 *stream, int len) {
     int16_t *out = (int16_t *)stream;
@@ -119,14 +121,18 @@ static unsigned g_pushed_total;   /* every frame ever queued, for audio_pushed_t
  * most a second per batch, so a stopped audio device can't hang the core. */
 static bool g_may_wait;
 static int g_wait_left_ms;
+static uint64_t g_waited_us;
+uint64_t audio_waited_us(void) { return g_waited_us; }
 void audio_producer_may_wait(bool on) { g_may_wait = on; }
 unsigned audio_pushed_total(void) { return __atomic_load_n(&g_pushed_total, __ATOMIC_RELAXED); }
-bool audio_active(void) { return g_dev && !g_muted && !g_run.ff && !g_run.ff_hold; }
+bool audio_active(void) { return g_dev && !g_muted && !g_run.ff; }
 static void push(int16_t l, int16_t r) {
     unsigned next = (g_wr + 1) & (RING_FRAMES - 1);
     while (next == __atomic_load_n(&g_rd, __ATOMIC_ACQUIRE)) {   /* full */
         if (!g_may_wait || g_wait_left_ms <= 0) { g_dropped++; return; }
+        uint64_t t0 = plat_ticks_us();
         SDL_Delay(1);
+        g_waited_us += plat_ticks_us() - t0;
         g_wait_left_ms--;
     }
     g_pushed++;
@@ -137,7 +143,7 @@ static void push(int16_t l, int16_t r) {
 }
 
 size_t audio_sample_batch(const int16_t *data, size_t frames) {
-    if (!g_dev || g_muted || g_run.ff || g_run.ff_hold) return frames;
+    if (!g_dev || g_muted || g_run.ff) return frames;
     g_wait_left_ms = 1000;
     double fill = (double)ring_fill() / RING_FRAMES;
     double ratio = g_ratio * (1.0 + DRC_MAX * (1.0 - 2.0 * fill * 2.0)); /* target 25% fill */
@@ -190,7 +196,7 @@ void audio_set_volume(int pct) { g_volume = CLAMP(pct, 0, 100) * 256 / 100; }
  * as 50%: below 25% (about 21 ms of sound left) an underrun is likely and the core should skip.
  * Inactive while muted or fast-forwarding, when no sound is queued on purpose. */
 bool audio_buffer_status(unsigned *occupancy, bool *underrun_likely) {
-    bool active = g_dev && !g_muted && !g_run.ff && !g_run.ff_hold;
+    bool active = g_dev && !g_muted && !g_run.ff;
     unsigned target = RING_FRAMES / 4;
     unsigned occ = ring_fill() * 50 / target;
     if (occ > 100) occ = 100;

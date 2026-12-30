@@ -23,7 +23,7 @@ typedef struct Touch { bool down; int x, y; } Touch;
 typedef struct InputState {
     uint32_t held, pressed, released;
     int16_t lx, ly, rx, ry;      /* -32768..32767 */
-    Touch front, rear;           /* front in screen pixels; rear normalised to screen too */
+    Touch front;                 /* in screen pixels; the rear touchpad is not used */
     bool front_tapped;           /* finger went down this frame */
     bool quit;
 } InputState;
@@ -46,3 +46,4 @@ int  plat_battery(bool *charging);         /* percent, -1 if unknown */
 void plat_local_time(int *hour, int *minute);
 void plat_set_cpu_clock(int mhz);
 uint64_t plat_ticks_us(void);
+bool plat_has_touchscreen(void);   /* false on PS TV */

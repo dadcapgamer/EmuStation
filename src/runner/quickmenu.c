@@ -16,7 +16,7 @@
 #include <string.h>
 
 enum {
-    Q_RESUME = 1, Q_SLOT, Q_SAVE, Q_LOAD, Q_FF, Q_CORE_OPTS, Q_RESET, Q_EXIT,
+    Q_RESUME = 1, Q_SLOT, Q_SAVE, Q_LOAD, Q_FF, Q_REWIND, Q_CORE_OPTS, Q_RESET, Q_EXIT,
     Q_SETTING_BASE = 100, Q_VAR_BASE = 300,
 };
 
@@ -57,18 +57,24 @@ static void build(Runner *r) {
         menu_add(m, Q_SAVE, "Save state", NULL)->icon = as_icon_download;
         it = menu_add(m, Q_LOAD, "Load state", NULL);
         it->icon = as_icon_refresh; it->disabled = !state_exists(r, r->slot);
-        it = menu_add(m, Q_FF, "Fast-forward", NULL);
-        it->toggle = true; it->on = r->ff; it->icon = as_icon_next;
+        if (!plat_has_touchscreen()) {   /* PS TV can't double-tap: these rows are its way in */
+            it = menu_add(m, Q_FF, "Fast-forward", NULL);
+            it->toggle = true; it->on = r->ff; it->icon = as_icon_next;
+            char back[24];
+            int secs = (int)rewind_seconds(r);
+            if (secs >= 60) snprintf(back, sizeof(back), "%d min %d s", secs / 60, secs % 60);
+            else snprintf(back, sizeof(back), "%d s", secs);
+            menu_add(m, Q_REWIND, "Rewind", rewind_unavailable() ? "Not available" : back)->icon = as_icon_prev;
+        }
         /* in-game options (flag "runner" in the settings table), grouped by key prefix */
-        static const struct { const char *title, *p1, *p2; } groups[] = {
-            { "Display", "display.", NULL }, { "Sound & speed", "audio.", "emu." }, { "Controls", "input.", NULL } };
+        static const struct { const char *title, *prefix; } groups[] = {
+            { "Speed", "emu." }, { "Display", "display." }, { "Sound", "audio." }, { "Controls", "input." } };
         for (size_t g = 0; g < ARRAY_LEN(groups); g++) {
             menu_add_header(m, groups[g].title);
             for (int i = 0; i < settings_count(); i++) {
                 const OptionDef *d = settings_def(i);
                 bool display = !strncmp(d->key, "display.", 8);
-                bool in_group = !strncmp(d->key, groups[g].p1, strlen(groups[g].p1)) ||
-                                (groups[g].p2 && !strncmp(d->key, groups[g].p2, strlen(groups[g].p2)));
+                bool in_group = !strncmp(d->key, groups[g].prefix, strlen(groups[g].prefix));
                 if (!d->runner || !in_group) continue;
                 int v = settings_get(d->key, r->sys->id);
                 char val[64];
@@ -76,7 +82,7 @@ static void build(Runner *r) {
                 it = menu_add(m, Q_SETTING_BASE + i, d->label, d->type == OPT_BOOL ? NULL : val);
                 if (d->type == OPT_BOOL) { it->toggle = true; it->on = v != 0; } else it->cycler = true;
                 it->icon = display ? display_icon(d->key) : !strncmp(d->key, "audio.", 6) ? as_icon_volume
-                         : !strncmp(d->key, "input.", 6) ? as_icon_gamepad : as_icon_next;
+                         : !strncmp(d->key, "input.", 6) ? as_icon_gamepad : !strcmp(d->key, "emu.rewind_speed") ? as_icon_prev : as_icon_next;
             }
         }
         menu_add_header(m, "Game");
@@ -125,6 +131,7 @@ static void close_menu(Runner *r) {
     core_vars_save(r);
     settings_save();
     audio_set_muted(!settings_get("audio.enabled", r->sys->id));
+    rewind_sync(r);   /* an emulator option may have changed the state's size */
     emu_thread_resume(r);
 }
 
@@ -152,7 +159,12 @@ static void act(Runner *r, MenuAction a, int id) {
         if (state_load(r, r->slot)) { as_toast_show(AS_TOAST_SUCCESS, "State loaded"); close_menu(r); return; }
         as_toast_show(AS_TOAST_ERROR, "Couldn't load the state");
         break;
-    case Q_FF: r->ff = !r->ff; break;
+    case Q_FF: r->ff = !r->ff; r->ff_keys = false; break;
+    case Q_REWIND:
+        if (rewind_unavailable()) { as_toast_show(AS_TOAST_INFO, rewind_unavailable()); return; }
+        close_menu(r);
+        rewind_play_start(r);
+        return;
     case Q_CORE_OPTS: r->menu_core_opts = true; r->menu.sel = 0; r->menu.scroll = 0; r->menu.shown = 0; break;
     case Q_RESET: r->core.reset(); as_toast_show(AS_TOAST_INFO, "Game reset"); close_menu(r); return;
     case Q_EXIT: runner_exit(r); return;

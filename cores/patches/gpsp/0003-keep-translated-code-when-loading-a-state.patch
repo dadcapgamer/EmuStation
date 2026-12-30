@@ -1,0 +1,89 @@
+diff --git a/cpu.h b/cpu.h
+index d6c8cac..9af5e28 100644
+--- a/cpu.h
++++ b/cpu.h
+@@ -172,6 +172,7 @@ void flush_translation_cache_ram(void);
+ void dump_translation_cache(void);
+ void init_dynarec_caches(void);
+ void flush_dynarec_caches(void);
++bool ram_code_matches(const u8 *next_iwram, const u8 *next_ewram);
+ void init_emitter(bool);
+ void init_bios_hooks(void);
+ 
+diff --git a/cpu_threaded.c b/cpu_threaded.c
+index 8feff9d..3469d49 100644
+--- a/cpu_threaded.c
++++ b/cpu_threaded.c
+@@ -3492,6 +3492,32 @@ void flush_translation_cache_ram(void)
+   ram_block_tag = INITIAL_TOP_TAG;
+ }
+ 
++/* EmuStation: would loading this RAM leave every translated instruction as it
++   is? Compares only the words tagged as code. */
++static bool code_words_match(const u8 *tags, const u8 *now, const u8 *next,
++ u32 first, u32 last, u32 size)
++{
++  u32 i, end = MIN(last + 8, size);
++  if (!last)
++    return true;
++  for (i = first & ~3U; i < end; i += 4)
++  {
++    u32 tag;
++    memcpy(&tag, &tags[i], 4);
++    if (tag && memcmp(&now[i], &next[i], 4))
++      return false;
++  }
++  return true;
++}
++
++bool ram_code_matches(const u8 *next_iwram, const u8 *next_ewram)
++{
++  return code_words_match(iwram, &iwram[0x8000], next_iwram,
++                          iwram_code_min, iwram_code_max, 0x8000) &&
++         code_words_match(&ewram[0x40000], ewram, next_ewram,
++                          ewram_code_min, ewram_code_max, 0x40000);
++}
++
+ void flush_translation_cache_rom(void)
+ {
+   /* We flush the generated code except for everything below the watermark. */
+diff --git a/savestate.c b/savestate.c
+index ee2dfaa..882ac87 100644
+--- a/savestate.c
++++ b/savestate.c
+@@ -133,6 +133,24 @@ bool gba_load_state(const void* src)
+       !sound_check_savestate(srcptr))
+      return false;
+ 
++#ifdef HAVE_DYNAREC
++  /* EmuStation: translated code stays valid across a load, unless the state
++     holds different code in RAM (ROM code never changes). Translating it all
++     again took longer than the frame itself, which made rewinding choppy.
++     Compared here, while RAM still holds what was translated. */
++  bool keep_ram_code = false;
++  if (dynarec_enable)
++  {
++    const u8 *memdoc = bson_find_key(srcptr, "memory");
++    const u8 *next_iwram = memdoc ? bson_find_key(memdoc, "iwram") : NULL;
++    const u8 *next_ewram = memdoc ? bson_find_key(memdoc, "ewram") : NULL;
++    keep_ram_code = next_iwram && next_ewram &&
++                    bson_read_u32(next_iwram) == 0x8000 &&
++                    bson_read_u32(next_ewram) == 0x40000 &&
++                    ram_code_matches(&next_iwram[5], &next_ewram[5]);
++  }
++#endif
++
+   if (!(cpu_read_savestate(srcptr) &&
+       input_read_savestate(srcptr) &&
+       main_read_savestate(srcptr) &&
+@@ -153,8 +171,8 @@ bool gba_load_state(const void* src)
+ 
+   // Reset most of the frame state and dynarec state
+ #ifdef HAVE_DYNAREC
+-  if (dynarec_enable)
+-    flush_dynarec_caches();
++  if (dynarec_enable && !keep_ram_code)
++    flush_translation_cache_ram();
+ #endif
+ 
+   instruction_count = 0;

@@ -111,7 +111,13 @@ typedef struct Runner {
     /* timing */
     double fps, display_hz, acc;
     bool vsync_locked;
-    bool ff, ff_hold;
+    bool ff;
+    bool ff_keys;         /* fast-forward was started by a double tap: Cross stops it */
+    int ff_mult;          /* frames per display refresh while fast-forwarding, else 1 */
+    bool rewinding;       /* the core is idle and the main thread steps it back (rewind.c) */
+    bool rewind_start;    /* nothing older is left: the oldest picture stays up */
+    float main_us;        /* the main thread's own work per frame, without the core or rewind's snapshots */
+    uint64_t save_us;     /* time spent on snapshots, ever */
     int frames_this_sec;
     float fps_shown, fps_timer;
     uint64_t session_start_us;
@@ -166,6 +172,7 @@ void audio_sample(int16_t l, int16_t r);
 size_t audio_sample_batch(const int16_t *data, size_t frames);
 void audio_set_muted(bool muted);
 void audio_prime(void);    /* top the ring up with silence before the game starts; core idle */
+void audio_resume(void);   /* sound was held back (fast-forward): refill the ring from the core's next frame */
 void audio_settle(void);   /* core thread, before each frame: keeps the ring full just after a start */
 void audio_set_volume(int percent);
 void audio_shutdown(void);
@@ -182,11 +189,26 @@ void emu_thread_frames(Runner *r, int n);   /* main thread: n frames are due */
 void emu_thread_pause(Runner *r);           /* main thread: returns once the core is idle */
 void emu_thread_resume(Runner *r);
 bool emu_threaded(void);
+void emu_run_frame(Runner *r);              /* the core's thread, or the main thread while the core is idle */
+
+/* rewind.c (see the file header). "Core idle" = after emu_thread_pause(). */
+void rewind_sync(Runner *r);                /* core idle: follow the setting; starts or frees it */
+void rewind_tick(Runner *r, uint64_t core_us);   /* the core's thread, after each frame */
+void rewind_watch(Runner *r);               /* main thread, each display frame */
+const char *rewind_unavailable(void);       /* core idle: why it can't start now, or NULL */
+float rewind_seconds(Runner *r);            /* core idle: how far back it could go */
+void rewind_begin(void);                    /* core idle, like the rest below */
+bool rewind_step(Runner *r, bool *at_start);
+void rewind_end(void);
+float rewind_gone_back(void);               /* seconds, since rewind_begin() */
+void rewind_shutdown(void);
+void rewind_log(Runner *r);
 /* video.c */
 void video_publish(Runner *r);
 /* Frames pushed and callback underruns since the last call, and the current ring fill. */
 void audio_stats(unsigned *pushed, unsigned *underruns, unsigned *fill, unsigned *dropped);
 void audio_producer_may_wait(bool on);   /* the core's thread may wait for room rather than drop */
+uint64_t audio_waited_us(void);          /* time the core's thread spent waiting for room, ever */
 unsigned audio_pushed_total(void);       /* frames queued since start (monotonic) */
 bool audio_active(void);                 /* sound is playing (not muted, not fast-forwarding) */
 
@@ -195,6 +217,9 @@ void input_poll_cb(void);
 int16_t input_state_cb(unsigned port, unsigned device, unsigned index, unsigned id);
 /* Returns true when the quick-menu shortcut fired this frame. */
 bool input_check_hotkeys(Runner *r);
+/* Double taps while playing: -1 the left side, 1 the right side, 0 none. */
+int input_double_tap(Runner *r);
+void input_double_tap_reset(void);
 
 /* states.c */
 bool state_save(Runner *r, int slot);   /* slot -1 = auto */
@@ -211,4 +236,5 @@ void qmenu_update(Runner *r);
 void qmenu_draw(Runner *r);
 void qmenu_free(Runner *r);
 
+void rewind_play_start(Runner *r);   /* runner_main.c: start rewinding, or say why not */
 void runner_exit(Runner *r);

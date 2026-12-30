@@ -92,8 +92,33 @@ Settings → Interface → Motion turns it off.
   nudged by up to ±0.5% to keep the ring buffer about 25% full (about 43 ms). That absorbs the
   fps mismatch with no crackles and no audible pitch change.
 - Other cases (PAL at 50 Hz, 120 Hz desktop monitors) fall back to time-based pacing.
-- Fast-forward runs 2, 3, 4 or 8 frames per vsync and drops audio. You can trigger it from the
-  quick menu or by holding the rear touchpad.
+- Fast-forward runs 2, 3, 4 or 8 frames per vsync and drops audio. You start it by
+  double-tapping the right side of the touchscreen. On PS TV, which has no touchscreen, the quick
+  menu has rows for fast-forward and rewind instead. Only the double tap makes Cross stop it; otherwise Cross stays the game's.
+
+### Rewind (`src/runner/rewind.c`)
+- Every 2, 4 or 8 frames (2 when saving is quick and going back can show a picture at every display
+  refresh, 8 when saving takes over 5 ms; at least 4 while fast-forwarding) the core's thread
+  serializes into memory, and a thread on CPU core 2 stores what changed since the snapshot before:
+  for each 64-byte block that differs, a mask and the old words. The patches fill a ring of 32 MB
+  (16 or 8 when memory is short) that forgets the oldest.
+- A snapshot is only taken in a frame with time to spare before the next refresh, so a heavy game
+  rewinds in coarser steps, or not at all, instead of stuttering. A core that needs over 8 ms to
+  save, or has states over 4 MB, gets no rewind, and a toast says why. Nothing is saved while
+  Rewind history or Double-tap shortcuts is off.
+- Going back runs at the Rewind speed (1x to 8x real speed, 2x by default; read when a rewind
+  starts), silent, on the main thread with the emulation thread paused: apply patches, load the
+  state, run one frame for its picture. A step applies as many patches as the elapsed time asks for
+  and loads only the last state, so a slow core or a high speed skips snapshots and never rewinds
+  slower than asked. At 1x there are about 30 pictures a second where snapshots are 2 frames apart
+  and 15 where they are 4 apart. The `rewind: went back` line in `log.txt` has the times.
+- Stock gpSP throws away all its translated code on every load, which took longer than the frame
+  itself. `cores/patches/gpsp/0003` keeps it: ROM code can't change, and RAM code is flushed only if
+  the state holds different code there.
+- States of 82 KB (Gambatte), 416 KB (gpSP), 549 KB (Snes9x 2005), 663 KB (PicoDrive), 807 KB (Snes9x
+  2010) and 1012 KB (Genesis Plus GX). In 32 MB that is about 6 to 13
+  minutes of a GBA game at 4 frames apart and 18 (the most the index holds at 2) for Game Boy. `log.txt` has a `rewind:` line with the real numbers every 10 s.
+- Like any save state, going back also takes back in-game saves on cores that keep them in the state.
 
 ## 5. Saves
 
@@ -123,7 +148,12 @@ a half-written save.
   No PS button: locking it from the shell (as Emu4Vita does) froze EmuStation on a PCH-2000 on
   3.65 right after the press arrived, and the only way out was a reboot. A saved "ps" from that
   test build falls back to Select+Start.
-- **Rear touchpad**: off, hold to fast-forward, or open the quick menu.
+- **Double taps** (Settings → Fast-forward & rewind → Double-tap shortcuts): the left 40% of the touchscreen
+  rewinds, the right 40% fast-forwards. Cross stops it and that press is kept from the game; so does
+  the same double tap again, or a tap on the label. Resting or sliding fingers don't count, and
+  taps in the top-right corner stay the quick menu's.
+- **Rear touchpad**: not used, so fingers resting on the back do nothing. Astro still reads it
+  (`as_in()->rear`), but EmuStation ignores it.
 - The frontend honours the system's Cross/Circle confirm setting (Japanese units), and you can
   override it.
 
@@ -205,7 +235,7 @@ These are starting points and haven't been tested on hardware yet. Check with
 1. **Hardware test**: LoadExec round trip, audio, gpSP dynarec (`getVMBlock`), memory numbers, frame pacing on a real 60 Hz panel.
 2. Zipped ROMs: extract into memory with miniz when the core doesn't need a full path.
 3. A per-game override layer (`games/<sys>/<rom>.ini`) on top of the per-system one.
-4. Rewind (ring of serialized states), turbo buttons, button remapping UI.
+4. Turbo buttons, button remapping UI.
 5. Bezels/overlays for GB/GBA/GG (an image under the game frame, chosen per system).
 6. Shaders through `SDL_GXM` custom shaders or vitaGL (needs `libshacccg.suprx` on the user's console).
 7. A scraper companion: a desktop script that fetches libretro-thumbnails into `media/`.

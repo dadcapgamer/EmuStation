@@ -206,7 +206,7 @@ static bool environment(unsigned cmd, void *data) {
         *(int *)data = 3;
         return true;
     case RETRO_ENVIRONMENT_GET_FASTFORWARDING:
-        *(bool *)data = r->ff || r->ff_hold;
+        *(bool *)data = r->ff;
         return true;
     case RETRO_ENVIRONMENT_SET_MESSAGE:
         as_toast_show(AS_TOAST_INFO, ((const struct retro_message *)data)->msg);

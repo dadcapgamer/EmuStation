@@ -17,7 +17,7 @@ done
 rm -f "$EMUSTATION_DATA/session.ini"
 rom="$(ls "$EMUSTATION_DATA"/roms/gb/*EmuStation* 2>/dev/null | head -1)"
 if [ -n "$rom" ] && [ -f "$b/cores/gambatte_libretro.dylib" ]; then
-  for s in "09_quick_menu:2" "10_quick_menu_display:9"; do
+  for s in "09_quick_menu:2" "10_quick_menu_display:12"; do
     (cd "$b" && EMUSTATION_CORES="$b/cores" EMUSTATION_SHOT="$out/${s%%:*}.png" EMUSTATION_SHOT_MENU="${s#*:}" EMUSTATION_SHOT_FRAME=200 \
       ./emustation_runner --core gambatte --system gb --rom "$rom" >/dev/null 2>&1)
   done

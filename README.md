@@ -68,7 +68,8 @@ with the optional cores add `pce ngp ws a26`.
 | In game | |
 |---|---|
 | Select + Start | Quick menu: save or load state, display, core options, reset, exit. Change the shortcut in Settings → Controls (L + R + Start, L + R + Select, or a tap in the top-right corner, which always works) |
-| Rear touchpad (hold) | Fast-forward |
+| Double-tap the left of the touchscreen | Rewind; ✕ stops it and you play on from there. Choose the speed (1x to 8x) in the quick menu or Settings → Fast-forward & rewind |
+| Double-tap the right of the touchscreen | Fast-forward; ✕ stops it. Choose the speed (2x to 8x) in the same places. Turn both off with Double-tap shortcuts in Settings → Fast-forward & rewind. PS TV has no touchscreen, so both are in its quick menu |
 
 EmuStation doesn't include any games or BIOS files. Use your own legally obtained copies.
 
@@ -94,7 +95,7 @@ EMUSTATION_DATA=build/demo EMUSTATION_ALL_CORES=1 ./build/emustation
 `EMUSTATION_ALL_CORES=1` shows every system even without desktop core builds. To run games on
 desktop, put `<core>_libretro.dylib` files in a folder and point `EMUSTATION_CORES` at it.
 Keys (Astro's): arrows, X = ✕, Z = ○, A = □, S = △, Q/W = L/R, Enter = Start, Backspace = Select
-(hold Backspace + Enter for the quick menu), left mouse = front touch, right mouse = rear touch.
+(hold Backspace + Enter for the quick menu), left mouse = touch.
 
 `tools/specimens.sh` re-renders every screen and the quick menu into `design/specimens`. To
 capture one screen:

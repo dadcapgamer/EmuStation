@@ -5,6 +5,7 @@
 #include "runner.h"
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 #include "../common/settings.h"
 #include "../common/util.h"
@@ -81,6 +82,41 @@ int16_t input_state_cb(unsigned port, unsigned device, unsigned index, unsigned 
     }
 }
 
+/* Two quick taps close together on the left or right 40% of the screen. The second one counts as it
+ * lands. A tap in the top-right corner is the quick menu's (input_check_hotkeys), never half of a
+ * double tap. A finger that rests, slides or stays down (a thumb on the glass beside the stick) isn't
+ * a tap, and the middle of the screen does nothing, so it's always clear which side was meant. */
+#define DT_TAP_US 250000    /* longest touch that is a tap */
+#define DT_GAP_US 300000    /* longest wait between the two */
+#define DT_MOVE   AS_TOUCH_SLOP * 2
+#define DT_APART  AS_U(14)
+static struct { bool down, first; int side; int x, y; uint64_t at, up_at; } g_dt;
+
+static bool in_menu_corner(int x, int y) { return x > SCREEN_W - 120 && y < 100; }
+void input_double_tap_reset(void) { memset(&g_dt, 0, sizeof(g_dt)); }
+
+int input_double_tap(Runner *r) {
+    if (!settings_get("input.double_tap", NULL)) return 0;
+    const Touch *t = &r->in.front;
+    uint64_t now = plat_ticks_us();
+    if (r->in.front_tapped) {
+        int side = in_menu_corner(t->x, t->y) ? 0 : t->x < SCREEN_W * 2 / 5 ? -1 : t->x >= SCREEN_W * 3 / 5 ? 1 : 0;
+        bool second = side && g_dt.first && g_dt.side == side && now - g_dt.up_at < DT_GAP_US &&
+                      abs(t->x - g_dt.x) < DT_APART && abs(t->y - g_dt.y) < DT_APART;
+        input_double_tap_reset();
+        if (second) return side;
+        g_dt.down = side != 0;
+        g_dt.side = side; g_dt.x = t->x; g_dt.y = t->y; g_dt.at = now;
+    } else if (g_dt.down && t->down) {
+        if (abs(t->x - g_dt.x) > DT_MOVE || abs(t->y - g_dt.y) > DT_MOVE) g_dt.down = false;
+    } else if (g_dt.down) {
+        g_dt.down = false;
+        g_dt.first = now - g_dt.at < DT_TAP_US;
+        g_dt.up_at = now;
+    }
+    return 0;
+}
+
 /* The buttons of each "Quick menu shortcut" choice (settings.c's menu_ids). "touch" uses none. */
 static uint32_t combo_mask(const char *id) {
     if (!strcmp(id, "select_start")) return BIT(BTN_SELECT) | BIT(BTN_START);
@@ -118,14 +154,9 @@ bool input_check_hotkeys(Runner *r) {
     r->hold_back = hold;
     r->tap = tap;
     /* the top-right corner always works too: none of these systems use the touch screen */
-    if (r->in.front_tapped && r->in.front.x > SCREEN_W - 120 && r->in.front.y < 100) open = true;
+    if (r->in.front_tapped && in_menu_corner(r->in.front.x, r->in.front.y)) open = true;
     /* PS TV with a DualShock: L3+R3 always works, since there is no touch screen. */
     if ((h & BIT(BTN_L3)) && (h & BIT(BTN_R3)) && (p & (BIT(BTN_L3) | BIT(BTN_R3)))) open = true;
-    int rear = settings_get("input.rear_touch", NULL);
-    r->ff_hold = rear == 1 && r->in.rear.down;
-    static bool rear_was;
-    if (rear == 2 && r->in.rear.down && !rear_was) open = true;
-    rear_was = r->in.rear.down;
     if (open) { r->suppress = h; r->hold_back = 0; r->tap = 0; memset(tap_until, 0, sizeof(tap_until)); LOG("quick menu: opened (held=%04x)", (unsigned)h); } /* do not leak the combo into the game */
     return open;
 }
