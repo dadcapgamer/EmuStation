@@ -13,7 +13,10 @@
  *
  * Saving the state is the only part that costs the game time, so rewind_tick() does it only in a
  * frame with room to spare before the next display refresh: a game that needs the Vita's full
- * speed gets fewer snapshots (coarser rewind), or none, but never stutters for them.
+ * speed gets fewer snapshots (coarser rewind). When none has fitted for 8 to 15 frames, one is
+ * saved anyway (forced), so that going back never jumps far. The Vita has up to two finished pictures
+ * queued, so a frame that runs a millisecond or two over isn't seen; where a picture was lost after a
+ * forced one all the same, the next are forced less often (rewind_watch).
  *
  * Going back: rewind_step() applies patches at 1 to 8 times real time (Rewind speed), loads the result and runs
  * one frame for its picture. It is paced by time and loads only the last state it reaches, so a
@@ -40,7 +43,12 @@
 #define FF_STEP      4                     /* frames between snapshots in fast-forward, at least */
 #define SMOOTH_US    13000                 /* one step back within this: 60 pictures a second fit */
 #define MARGIN_MIN   1000                  /* kept free before the display refresh, us (g_margin) */
-#define MARGIN_MAX   8000
+#define MARGIN_MAX   4000
+#define FORCE_MIN    8                     /* frames without a snapshot before one is forced: at least, */
+#define FORCE_USUAL  15                    /* where the average frame has little time left, */
+#define FORCE_MAX    120                   /* and where forcing them costs pictures */
+#define FORCE_US     4000                  /* a state that takes longer to save is never forced */
+#define QUEUE        2                     /* finished pictures SDL keeps queued on the Vita */
 #define ENTRIES      32768                 /* power of two */
 #define BLOCK        64
 
@@ -77,10 +85,16 @@ static float g_diff_us;                    /* average time to compare and write 
 static float g_core_us;                    /* average time the core takes for a frame */
 static bool g_smooth;                      /* a step back fits in one display refresh */
 static float g_margin = MARGIN_MIN;        /* grows when a frame with a snapshot missed its refresh */
-static bool g_took;                        /* this frame had a snapshot */
+static int g_watch;                        /* frames left in which a lost picture is a snapshot's doing */
+static bool g_forced;                      /* that snapshot was forced */
+static uint32_t g_force = FORCE_MIN;
+static bool g_counting;                    /* lost_picture() has a value to start from */
+static int g_force_ok;                     /* forced ones in a row that cost nothing */
 /* no_room: no spare time in the frame; busy: the one before wasn't stored yet; own: stored by the
- * core's thread; gap: most frames between two; queued: longest wait for the rewind thread */
-static struct { unsigned n, no_room, busy, own, late, gap; uint64_t save, save_max, diff, bytes, queued; } g_stat;
+ * core's thread; gap: most frames between two in normal play, gap_ff: in fast-forward; queued: longest
+ * wait for the rewind thread; lost: pictures the display repeated; late, forced_late: of those, just
+ * after a snapshot that fitted, or a forced one; spare: time left in the frames where one was due */
+static struct { unsigned n, no_room, busy, own, forced, lost, late, forced_late, gap, gap_ff, spares; float spare; uint64_t save, save_max, diff, bytes, queued; } g_stat;
 static struct { unsigned n, shown; float secs; uint64_t patch, load, load_max, run, run_max; } g_back;
 
 /* ---- patches: for each 64-byte block that changed, {blocks skipped, mask of changed words} and
@@ -244,6 +258,10 @@ static bool start(size_t size) {
     forget();
     g_fails = 0;
     g_core_us = g_diff_us = 0;
+    g_margin = MARGIN_MIN;
+    g_force = FORCE_MIN;
+    g_force_ok = g_watch = 0;
+    g_counting = false;
     g_smooth = false;
     g_save_us = size / 300.f;   /* a guess, until the first ones are measured */
     memset(&g_stat, 0, sizeof(g_stat));
@@ -292,12 +310,24 @@ void rewind_tick(Runner *r, uint64_t core_us) {
     if (g_since < interval(r, ff)) return;
     /* still queued although frames have passed: the rewind thread isn't getting a CPU core */
     float cost = g_save_us * 1.2f;
+    bool forced = false;
     int job = SDL_AtomicGet(&g_job);
     if (job == QUEUED) cost += g_diff_us * 1.2f;
     if (ff == 1) {   /* fast-forward has no steady speed to protect */
-        float room = 1e6f / (float)(r->vsync_locked ? r->display_hz : r->fps) - g_margin - core_us;
-        if (!emu_threaded()) room -= r->main_us;   /* the picture and overlays share this thread */
-        if (cost > room) { if (job == IDLE) g_stat.no_room++; else g_stat.busy++; return; }
+        float frame = 1e6f / (float)(r->vsync_locked ? r->display_hz : r->fps);
+        float others = emu_threaded() ? 0 : r->main_us;   /* the picture and overlays share this thread */
+        float room = frame - core_us - others;
+        g_stat.spare += room;
+        g_stat.spares++;
+        if (cost > room - g_margin) {
+            /* wait until the time the average frame leaves over adds up to four times the cost; a
+             * game that is over its time anyway can't make up for it at all */
+            float left = frame - g_core_us - others;
+            uint32_t after = left <= 0 ? FORCE_MAX : MAX(g_force, (uint32_t)MIN(4 * cost / left, FORCE_USUAL));
+            if (job != IDLE) after *= 2;   /* storing the one before comes on top */
+            forced = g_since >= after && g_save_us < FORCE_US;
+            if (!forced) { if (job == IDLE) g_stat.no_room++; else g_stat.busy++; return; }
+        }
     }
     uint64_t t0 = plat_ticks_us();
     if (job == QUEUED && take_job()) {
@@ -318,10 +348,12 @@ void rewind_tick(Runner *r, uint64_t core_us) {
     g_stat.save += dt;
     if (dt > g_stat.save_max) g_stat.save_max = dt;
     g_save_us += (dt - g_save_us) * (g_have ? 0.1f : 1.f);
-    if (g_since > g_stat.gap) g_stat.gap = g_since;
+    unsigned *gap = ff == 1 ? &g_stat.gap : &g_stat.gap_ff;
+    if (g_have && g_since > *gap) *gap = g_since;
+    if (forced) g_stat.forced++;
     g_job_frames = g_since;
     g_since = 0;
-    g_took = ff == 1;
+    if (ff == 1) { g_watch = QUEUE + 1; g_forced = forced; }
     g_job_at = plat_ticks_us();
     SDL_AtomicSet(&g_job, QUEUED);
     SDL_SemPost(g_go);
@@ -331,15 +363,45 @@ void rewind_tick(Runner *r, uint64_t core_us) {
     }
 }
 
+/* True when the display had to show a picture twice since the last call. Every refresh takes one
+ * picture and the loop makes one, so refreshes minus loops only moves up and down while the queue
+ * empties and fills; a new highest value means it was empty when a picture was needed. */
+static bool lost_picture(Runner *r) {
+    static uint32_t loops;
+    static int32_t most;
+    uint32_t now = plat_refreshes();
+    if (!now) return r->dt > 1.5f / (float)r->display_hz;
+    int32_t ahead = (int32_t)(now - ++loops);
+    if (r->menu_open || r->rewinding || r->ff || !g_counting) {   /* start afresh, taking the queue as full */
+        g_counting = !(r->menu_open || r->rewinding || r->ff);
+        most = ahead + QUEUE;
+        return false;
+    }
+    if (ahead <= most) return false;
+    most = ahead;
+    return true;
+}
+
 /* Main thread, once per display frame, with r->dt the time the last one took. Sending the picture to
  * the GPU also takes this thread's time, but can't be told apart from waiting for the refresh. So
- * when the core shares the thread and a frame with a snapshot came out late, the next ones need more
- * room to spare; the margin shrinks again slowly. (On its own thread the core catches up by itself.) */
+ * when the core shares the thread and a picture was lost just after a snapshot, the next ones need
+ * more room to spare, or are forced less often; both recover while nothing is lost. (On its own thread
+ * the core catches up by itself.) */
 void rewind_watch(Runner *r) {
-    if (!g_took || emu_threaded()) return;
-    g_took = false;
-    if (r->dt > 1.5f / (float)r->display_hz) { g_stat.late++; g_margin = MIN(g_margin + 500, MARGIN_MAX); }
-    else g_margin = MAX(g_margin - 2, MARGIN_MIN);
+    if (!g_on || emu_threaded()) return;
+    bool lost = lost_picture(r);
+    if (r->menu_open || r->rewinding || r->ff) { g_watch = 0; return; }
+    if (lost) g_stat.lost++;
+    if (!g_watch) return;
+    g_watch--;
+    if (lost) {
+        g_watch = 0;
+        if (g_forced) { g_stat.forced_late++; g_force = MIN(g_force * 2, FORCE_MAX); g_force_ok = 0; }
+        else { g_stat.late++; g_margin = MIN(g_margin + 500, MARGIN_MAX); }
+    } else if (!g_watch) {
+        g_margin = MAX(g_margin - (g_forced ? 50 : 2), MARGIN_MIN);
+        if (g_forced && ++g_force_ok >= 8) { g_force = MAX(g_force / 2, FORCE_MIN); g_force_ok = 0; }
+    }
 }
 
 /* ---- going back (main thread, core idle) ---- */
@@ -430,8 +492,13 @@ void rewind_log(Runner *r) {
     float used = 0;
     if (g_count) { uint32_t a = entry(0)->off; used = (g_wr > a ? g_wr - a : g_cap - a + g_wr) / 1048576.f; }
     float s = g_frames / (float)r->fps;
-    LOG("rewind: %u snapshots, every %u frames (longest gap %u), no room %u, thread busy %u (longest queue %.1f ms, %u stored without it), late %u (margin %.1f ms), save %.2f ms (longest %.2f), patch %.1f KB in %.2f ms, history %.0f s in %.1f MB (full: about %.0f s)",
-        g_stat.n, (unsigned)interval(r, r->ff_mult), g_stat.gap, g_stat.no_room, g_stat.busy, g_stat.queued / 1000.0, g_stat.own, g_stat.late, g_margin / 1000, g_stat.save / 1000.0 / g_stat.n, g_stat.save_max / 1000.0,
+    LOG("rewind: %u snapshots, every %u frames (longest gap %u, fast-forward %u), no room %u (spare %.1f ms), forced %u (at least %u frames apart), "
+        "lost pictures %u (%u after a forced one, %u after another; margin %.1f ms), thread busy %u (longest queue %.1f ms, %u stored without it)",
+        g_stat.n, (unsigned)interval(r, r->ff_mult), g_stat.gap, g_stat.gap_ff, g_stat.no_room, g_stat.spares ? g_stat.spare / g_stat.spares / 1000 : 0.f,
+        g_stat.forced, (unsigned)g_force, g_stat.lost, g_stat.forced_late, g_stat.late, g_margin / 1000,
+        g_stat.busy, g_stat.queued / 1000.0, g_stat.own);
+    LOG("rewind: save %.2f ms (longest %.2f), patch %.1f KB in %.2f ms, history %.0f s in %.1f MB (full: about %.0f s)",
+        g_stat.save / 1000.0 / g_stat.n, g_stat.save_max / 1000.0,
         g_stat.bytes / 1024.0 / g_stat.n, g_stat.diff / 1000.0 / g_stat.n, s, used, used > 0.01f ? s * (g_cap >> 20) / used : 0.f);
     memset(&g_stat, 0, sizeof(g_stat));
 }

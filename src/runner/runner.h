@@ -116,7 +116,7 @@ typedef struct Runner {
     int ff_mult;          /* frames per display refresh while fast-forwarding, else 1 */
     bool rewinding;       /* the core is idle and the main thread steps it back (rewind.c) */
     bool rewind_start;    /* nothing older is left: the oldest picture stays up */
-    float main_us;        /* the main thread's own work per frame, without the core or rewind's snapshots */
+    float main_us;        /* the main thread's own work in most frames, without the core or rewind's snapshots */
     uint64_t save_us;     /* time spent on snapshots, ever */
     int frames_this_sec;
     float fps_shown, fps_timer;

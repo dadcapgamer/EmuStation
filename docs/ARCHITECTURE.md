@@ -103,10 +103,14 @@ Settings → Interface → Motion turns it off.
   snapshot before (the core's thread does it if that one hasn't got to run by the next snapshot):
   for each 64-byte block that differs, a mask and the old words. The patches fill a ring of 32 MB
   (16 or 8 when memory is short) that forgets the oldest.
-- A snapshot is only taken in a frame with time to spare before the next refresh, so a heavy game
-  rewinds in coarser steps, or not at all, instead of stuttering. A core that needs over 8 ms to
-  save, or has states over 4 MB, gets no rewind, and a toast says why. Nothing is saved while
-  Rewind history or Double-tap shortcuts is off.
+- A snapshot is normally taken only in a frame with time to spare before the next refresh, so a
+  heavy game rewinds in coarser steps instead of stuttering. When none has fitted for 8 to 15
+  frames (by how much time the average frame leaves), one is forced, which costs about 1.4 ms
+  (gpSP) and is hidden by the two finished pictures SDL keeps queued. If the display runs out of
+  pictures after a forced one, or the game is over its time anyway, they are forced up to 120
+  frames apart. States that take over 4 ms are never forced.
+- A core that needs over 8 ms to save, or has states over 4 MB, gets no rewind, and a toast says
+  why. Nothing is saved while Rewind history or Double-tap shortcuts is off.
 - Going back runs at the Rewind speed (1x to 8x real speed, 2x by default; read when a rewind
   starts), silent, on the main thread with the emulation thread paused: apply patches, load the
   state, run one frame for its picture. A step applies as many patches as the elapsed time asks for

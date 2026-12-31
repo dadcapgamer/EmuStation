@@ -112,6 +112,7 @@ void plat_local_time(int *h, int *m) {
 void plat_set_cpu_clock(int mhz) { (void)mhz; }
 bool plat_has_touchscreen(void) { return !getenv("EMUSTATION_NO_TOUCH"); }   /* set it to see the menus as on PS TV */
 
+uint32_t plat_refreshes(void) { return 0; }
 uint64_t plat_ticks_us(void) {
     return SDL_GetPerformanceCounter() * 1000000ull / SDL_GetPerformanceFrequency();
 }

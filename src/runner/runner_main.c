@@ -550,7 +550,12 @@ int main(int argc, char **argv) {
         if (!r->menu_open && !r->rewinding) {   /* what rewind must leave room for, when the core shares this thread */
             float mine = (float)(plat_ticks_us() - work_start);
             if (!emu_threaded()) mine -= frame_core;
-            r->main_us += (mine - r->main_us) * (mine > r->main_us ? 0.5f : 0.05f);   /* quick to rise, slow to fall */
+            /* the average plus the usual spread: one slow frame hardly moves it */
+            static float mean, spread;
+            mine = MIN(mine, 1e6f / r->display_hz);   /* the first frames are far slower than the rest */
+            mean += (mine - mean) * (mean ? 0.1f : 1.f);
+            spread += (fabsf(mine - mean) - spread) * 0.1f;
+            r->main_us = mean + spread;
         }
         uint64_t t_present0 = plat_ticks_us();
         as_frame_end();

@@ -8,6 +8,7 @@
 #include <string.h>
 #include <psp2/apputil.h>
 #include <psp2/ctrl.h>
+#include <psp2/display.h>
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/sysmem.h>
 #include <psp2/power.h>
@@ -137,6 +138,7 @@ void plat_set_cpu_clock(int mhz) {
     scePowerSetGpuXbarClockFrequency(166);
 }
 
+uint32_t plat_refreshes(void) { return (uint32_t)sceDisplayGetVcount(); }
 uint64_t plat_ticks_us(void) { return sceKernelGetProcessTimeWide(); }
 bool plat_has_touchscreen(void) { return !sceKernelIsPSVitaTV(); }
 #endif
