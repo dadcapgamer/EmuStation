@@ -99,7 +99,8 @@ Settings → Interface → Motion turns it off.
 ### Rewind (`src/runner/rewind.c`)
 - Every 2, 4 or 8 frames (2 when saving is quick and going back can show a picture at every display
   refresh, 8 when saving takes over 5 ms; at least 4 while fast-forwarding) the core's thread
-  serializes into memory, and a thread on CPU core 2 stores what changed since the snapshot before:
+  serializes into memory, and a low-priority thread on CPU core 1 or 2 stores what changed since the
+  snapshot before (the core's thread does it if that one hasn't got to run by the next snapshot):
   for each 64-byte block that differs, a mask and the old words. The patches fill a ring of 32 MB
   (16 or 8 when memory is short) that forgets the oldest.
 - A snapshot is only taken in a frame with time to spare before the next refresh, so a heavy game

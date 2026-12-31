@@ -4,9 +4,12 @@
  * whole; each older one is a patch holding just the words that differ, and applying the patches
  * newest first walks back in time. The patches live in a ring that forgets the oldest.
  *
- *   core's thread                         rewind thread (Vita: CPU core 2)
+ *   core's thread                         rewind thread (Vita: CPU core 1 or 2)
  *   core.run()
  *   rewind_tick(): serialize -----------> compare with the snapshot before, write the patch
+ *
+ * If the rewind thread hasn't got a CPU core by the time the next snapshot is due, the core's thread
+ * does the comparing itself (g_job goes QUEUED -> RUNNING once, whoever gets there first).
  *
  * Saving the state is the only part that costs the game time, so rewind_tick() does it only in a
  * frame with room to spare before the next display refresh: a game that needs the Vita's full
@@ -56,8 +59,10 @@ static int g_fails;
 
 /* the rewind thread */
 static SDL_sem *g_go;
-static SDL_atomic_t g_busy, g_stop;
+enum { IDLE, QUEUED, RUNNING };            /* g_job: the snapshot in g_new, until it is stored */
+static SDL_atomic_t g_job, g_stop;
 static uint32_t g_job_frames;
+static uint64_t g_job_at;                  /* when it was queued */
 #ifdef __vita__
 static SceUID g_thread = -1;
 #define THREAD_RUNS (g_thread >= 0)
@@ -68,11 +73,14 @@ static SDL_Thread *g_thread;
 
 /* costs, measured as the game runs */
 static float g_save_us;                    /* average time to save a state */
+static float g_diff_us;                    /* average time to compare and write a patch */
 static float g_core_us;                    /* average time the core takes for a frame */
 static bool g_smooth;                      /* a step back fits in one display refresh */
 static float g_margin = MARGIN_MIN;        /* grows when a frame with a snapshot missed its refresh */
 static bool g_took;                        /* this frame had a snapshot */
-static struct { unsigned n, waits, late; uint64_t save, save_max, diff, bytes; } g_stat;
+/* no_room: no spare time in the frame; busy: the one before wasn't stored yet; own: stored by the
+ * core's thread; gap: most frames between two; queued: longest wait for the rewind thread */
+static struct { unsigned n, no_room, busy, own, late, gap; uint64_t save, save_max, diff, bytes, queued; } g_stat;
 static struct { unsigned n, shown; float secs; uint64_t patch, load, load_max, run, run_max; } g_back;
 
 /* ---- patches: for each 64-byte block that changed, {blocks skipped, mask of changed words} and
@@ -134,6 +142,7 @@ static uint32_t *ring_room(uint32_t need) {
 
 static void store_job(void) {
     uint64_t t0 = plat_ticks_us();
+    if (t0 - g_job_at > g_stat.queued) g_stat.queued = t0 - g_job_at;
     if (g_have) {
         uint32_t *out = ring_room(patch_max(g_padded));
         uint32_t len = patch_make(out, g_cur, g_new, g_padded);
@@ -144,16 +153,25 @@ static void store_job(void) {
         g_stat.bytes += len;
     }
     uint8_t *t = g_cur; g_cur = g_new; g_new = t;
+    uint64_t dt = plat_ticks_us() - t0;
+    if (g_have) g_diff_us += (dt - g_diff_us) * (g_diff_us ? 0.1f : 1.f);
     g_have = true;
-    g_stat.diff += plat_ticks_us() - t0;
+    g_stat.diff += dt;
+}
+
+/* Stores the queued snapshot, unless another thread has it or has done it. */
+static bool take_job(void) {
+    if (!SDL_AtomicCAS(&g_job, QUEUED, RUNNING)) return false;
+    store_job();
+    SDL_AtomicSet(&g_job, IDLE);   /* a full barrier: the results are visible first */
+    return true;
 }
 
 static void worker(void) {
     for (;;) {
         SDL_SemWait(g_go);
         if (SDL_AtomicGet(&g_stop)) return;
-        store_job();
-        SDL_AtomicSet(&g_busy, 0);   /* a full barrier: the results are visible first */
+        take_job();
     }
 }
 #ifdef __vita__
@@ -163,7 +181,7 @@ static int worker_entry(void *p) { (void)p; worker(); return 0; }
 #endif
 
 /* Core idle: returns once the rewind thread is done too, so the ring can be read. */
-static void settle(void) { while (SDL_AtomicGet(&g_busy)) SDL_Delay(1); }
+static void settle(void) { take_job(); while (SDL_AtomicGet(&g_job) != IDLE) SDL_Delay(1); }
 
 static void forget(void) {
     g_first = g_count = g_wr = g_since = 0;
@@ -209,12 +227,14 @@ static bool start(size_t size) {
     }
     g_go = SDL_CreateSemaphore(0);
     if (!g_cur || !g_new || !g_ent || !g_ring || !g_go) return false;
-    SDL_AtomicSet(&g_busy, 0);
+    SDL_AtomicSet(&g_job, IDLE);
     SDL_AtomicSet(&g_stop, 0);
 #ifdef __vita__
-    /* core 2, just below the priority of the threads some cores draw with */
+    /* Just below the priority of the emulation thread (core 1) and of the threads some cores draw
+     * with (core 2), so it takes whichever has time. On core 2 alone it sometimes didn't run for a
+     * second or more just after a launch, and rewinding over that stretch jumped. */
     g_thread = sceKernelCreateThread("emustation_rewind", worker_entry, 0x10000100 + 1, 0x4000, 0,
-                                     SCE_KERNEL_CPU_MASK_USER_2, NULL);
+                                     SCE_KERNEL_CPU_MASK_USER_1 | SCE_KERNEL_CPU_MASK_USER_2, NULL);
     if (g_thread < 0) return false;
     sceKernelStartThread(g_thread, 0, NULL);
 #else
@@ -223,7 +243,7 @@ static bool start(size_t size) {
 #endif
     forget();
     g_fails = 0;
-    g_core_us = 0;
+    g_core_us = g_diff_us = 0;
     g_smooth = false;
     g_save_us = size / 300.f;   /* a guess, until the first ones are measured */
     memset(&g_stat, 0, sizeof(g_stat));
@@ -270,13 +290,22 @@ void rewind_tick(Runner *r, uint64_t core_us) {
     int ff = r->ff_mult > 1 ? r->ff_mult : 1;
     g_core_us += (core_us - g_core_us) * (g_core_us ? 0.05f : 1.f);
     if (g_since < interval(r, ff)) return;
+    /* still queued although frames have passed: the rewind thread isn't getting a CPU core */
+    float cost = g_save_us * 1.2f;
+    int job = SDL_AtomicGet(&g_job);
+    if (job == QUEUED) cost += g_diff_us * 1.2f;
     if (ff == 1) {   /* fast-forward has no steady speed to protect */
         float room = 1e6f / (float)(r->vsync_locked ? r->display_hz : r->fps) - g_margin - core_us;
         if (!emu_threaded()) room -= r->main_us;   /* the picture and overlays share this thread */
-        if (g_save_us * 1.2f > room) { g_stat.waits++; return; }
+        if (cost > room) { if (job == IDLE) g_stat.no_room++; else g_stat.busy++; return; }
     }
-    if (SDL_AtomicGet(&g_busy)) { g_stat.waits++; return; }
     uint64_t t0 = plat_ticks_us();
+    if (job == QUEUED && take_job()) {
+        g_stat.own++;
+        r->save_us += plat_ticks_us() - t0;
+    }
+    if (SDL_AtomicGet(&g_job) != IDLE) { g_stat.busy++; return; }
+    t0 = plat_ticks_us();
     bool ok = r->core.serialize(g_new, g_size);
     uint64_t dt = plat_ticks_us() - t0;
     r->save_us += dt;
@@ -289,10 +318,12 @@ void rewind_tick(Runner *r, uint64_t core_us) {
     g_stat.save += dt;
     if (dt > g_stat.save_max) g_stat.save_max = dt;
     g_save_us += (dt - g_save_us) * (g_have ? 0.1f : 1.f);
+    if (g_since > g_stat.gap) g_stat.gap = g_since;
     g_job_frames = g_since;
     g_since = 0;
     g_took = ff == 1;
-    SDL_AtomicSet(&g_busy, 1);
+    g_job_at = plat_ticks_us();
+    SDL_AtomicSet(&g_job, QUEUED);
     SDL_SemPost(g_go);
     if (g_save_us > SLOW_US) {
         g_why = "This emulator is too slow at saving its state to rewind";
@@ -391,12 +422,16 @@ void rewind_end(void) {
 
 /* With the tick log. Read without stopping the other threads: a line may be off by one snapshot. */
 void rewind_log(Runner *r) {
-    if (!g_on || !g_stat.n) { if (g_on && g_stat.waits) LOG("rewind: no snapshots, no spare time in %u frames", g_stat.waits); g_stat.waits = 0; return; }
+    if (!g_on || !g_stat.n) {
+        if (g_on && g_stat.no_room + g_stat.busy) LOG("rewind: no snapshots, no spare time in %u frames, thread busy in %u", g_stat.no_room, g_stat.busy);
+        g_stat.no_room = g_stat.busy = 0;
+        return;
+    }
     float used = 0;
     if (g_count) { uint32_t a = entry(0)->off; used = (g_wr > a ? g_wr - a : g_cap - a + g_wr) / 1048576.f; }
     float s = g_frames / (float)r->fps;
-    LOG("rewind: %u snapshots, every %u frames, waited %u, late %u (margin %.1f ms), save %.2f ms (longest %.2f), patch %.1f KB in %.2f ms, history %.0f s in %.1f MB (full: about %.0f s)",
-        g_stat.n, (unsigned)interval(r, r->ff_mult), g_stat.waits, g_stat.late, g_margin / 1000, g_stat.save / 1000.0 / g_stat.n, g_stat.save_max / 1000.0,
+    LOG("rewind: %u snapshots, every %u frames (longest gap %u), no room %u, thread busy %u (longest queue %.1f ms, %u stored without it), late %u (margin %.1f ms), save %.2f ms (longest %.2f), patch %.1f KB in %.2f ms, history %.0f s in %.1f MB (full: about %.0f s)",
+        g_stat.n, (unsigned)interval(r, r->ff_mult), g_stat.gap, g_stat.no_room, g_stat.busy, g_stat.queued / 1000.0, g_stat.own, g_stat.late, g_margin / 1000, g_stat.save / 1000.0 / g_stat.n, g_stat.save_max / 1000.0,
         g_stat.bytes / 1024.0 / g_stat.n, g_stat.diff / 1000.0 / g_stat.n, s, used, used > 0.01f ? s * (g_cap >> 20) / used : 0.f);
     memset(&g_stat, 0, sizeof(g_stat));
 }
