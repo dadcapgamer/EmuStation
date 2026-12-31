@@ -23,8 +23,8 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_EXTENSIONS ON)
 
 # One version for the whole app: the About screen, the log and the Vita's param.sfo (##.##).
-set(APP_VERSION 0.9.4)
-set(VITA_VERSION  "00.94")
+set(APP_VERSION 0.9.5)
+set(VITA_VERSION  "00.95")
 add_compile_definitions(EMUSTATION_VERSION="${APP_VERSION}")
 
 set(COMMON_SRC
